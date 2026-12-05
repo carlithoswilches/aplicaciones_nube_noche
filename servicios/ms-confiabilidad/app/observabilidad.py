@@ -1,7 +1,9 @@
 """Registros estructurados, correlación y trazas (semana 6) + filtro de datos prohibidos."""
+
 import logging
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, MutableMapping
+from typing import Any
 
 import structlog
 from fastapi import FastAPI, Request, Response
@@ -29,7 +31,7 @@ CLAVES_PROHIBIDAS = {
 RUTAS_SILENCIOSAS = ("/health", "/health/live", "/health/ready", "/metrics")
 
 
-def _censurar(_logger, _metodo, evento: dict) -> dict:
+def _censurar(_logger: Any, _metodo: str, evento: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
     """Procesador de structlog: si una clave está prohibida, su valor se cambia por '***'."""
     for clave in list(evento):
         if clave.lower() in CLAVES_PROHIBIDAS:
@@ -85,9 +87,7 @@ def configurar_trazas(
     exportador: SpanExporter | None = None,
 ) -> TracerProvider:
     """Proveedor de trazas. `exportador` solo se inyecta en pruebas (en memoria, sin red)."""
-    recurso = Resource.create(
-        {"service.name": servicio, "service.version": version, "deployment.environment": entorno}
-    )
+    recurso = Resource.create({"service.name": servicio, "service.version": version, "deployment.environment": entorno})
     proveedor = TracerProvider(resource=recurso)
     if exportador is None:  # import tardío: las pruebas no necesitan el exportador gRPC
         from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter

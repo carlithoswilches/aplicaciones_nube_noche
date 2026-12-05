@@ -2,13 +2,16 @@
 
 Aquí solo se CONECTAN piezas; la lógica vive en servicios/ y en dominio/.
 """
+
 import asyncio
 from contextlib import asynccontextmanager
 
 import httpx
+import structlog
 
 # Fábrica de la app: se llama con configuración propia en las pruebas y sin argumentos en producción
 from fastapi import FastAPI, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
@@ -19,6 +22,7 @@ from app import metricas
 from app.config import Configuracion, get_configuracion
 from app.descubrimiento import desregistrar, registrar
 from app.errores import (
+    BaseNoDisponible,
     EscenarioDuplicado,
     EscenarioNoEncontrado,
     SistemaSaturado,
@@ -31,8 +35,12 @@ from app.resiliencia import Mamparo
 from app.rutas import confiabilidad, escenarios, salud
 from app.servicios.escenarios import ServicioEscenarios
 
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 NOMBRE_SERVICIO = "ms-confiabilidad"
+# Cada cuántos segundos se reintenta leer el conteo inicial si la base todavía no responde
+REINTENTO_MEDIDOR_SEGUNDOS = 5.0
+
+log = structlog.get_logger()
 
 
 def crear_app(
@@ -59,16 +67,28 @@ def crear_app(
     tracer = proveedor.get_tracer("mercadoandino.confiabilidad") if proveedor else None
     servicio = ServicioEscenarios(repo, cfg, tracer)
 
+    async def sincronizar_medidor() -> None:
+        # El medidor arranca con lo que ya hay guardado (la base sobrevive a los reinicios).
+        # Parcial 3: en Kubernetes el pod puede arrancar ANTES que PostgreSQL. Antes esto tumbaba
+        # el arranque (CrashLoopBackOff); ahora se reintenta en segundo plano y el pod sigue vivo.
+        while True:
+            try:
+                metricas.escenarios_guardados.add(await run_in_threadpool(repo.contar))
+                return
+            except Exception as exc:  # base caída, circuito abierto, timeout...
+                log.warning("medidor_sin_base", error=type(exc).__name__)
+                await asyncio.sleep(REINTENTO_MEDIDOR_SEGUNDOS)
+
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI):
-        # Al arrancar: el medidor refleja lo que ya hay guardado (la base sobrevive a los reinicios)
-        metricas.escenarios_guardados.add(repo.contar())
+        medidor = asyncio.create_task(sincronizar_medidor())
         tarea = None
         cliente = httpx.AsyncClient(timeout=2.0)
         if cfg.consul_url:
             # En segundo plano: si Consul tarda en arrancar, la API no se queda esperando
             tarea = asyncio.create_task(registrar(cfg, cliente))
         yield
+        medidor.cancel()
         # Al apagar: se da de baja en Consul para que nadie le mande tráfico
         if tarea is not None:
             tarea.cancel()
@@ -84,6 +104,8 @@ def crear_app(
     )
     # Estas piezas son UNA por aplicación; las rutas las reciben por inyección de dependencias
     app.state.escenarios = servicio
+    # El repositorio también se guarda: /diagnostico muestra el estado del circuito hacia la base
+    app.state.repositorio = repo
     app.state.mamparo = Mamparo(cfg.mamparo_max_concurrentes)
     # El proveedor de trazas se guarda para poder forzar el envío pendiente (pruebas y apagado limpio)
     app.state.proveedor_trazas = proveedor
@@ -93,9 +115,7 @@ def crear_app(
     instalar_correlacion(app, NOMBRE_SERVICIO)
     if proveedor is not None:
         # Crea el tramo de cada petición y LEE la cabecera traceparent: así la traza cruza servicios
-        FastAPIInstrumentor.instrument_app(
-            app, tracer_provider=proveedor, excluded_urls="health,metrics"
-        )
+        FastAPIInstrumentor.instrument_app(app, tracer_provider=proveedor, excluded_urls="health,metrics")
 
     # ---------- Traducción de errores de dominio a HTTP (un solo lugar) ----------
 
@@ -117,6 +137,15 @@ def crear_app(
     @app.exception_handler(SistemaSaturado)
     async def manejar_saturado(request: Request, exc: SistemaSaturado) -> JSONResponse:
         # Retry-After le dice al cliente cuántos segundos esperar antes de reintentar
+        return JSONResponse(
+            status_code=503, content={"detail": str(exc)}, headers={"Retry-After": str(exc.reintentar_en)}
+        )
+
+    @app.exception_handler(BaseNoDisponible)
+    async def manejar_base_caida(request: Request, exc: BaseNoDisponible) -> JSONResponse:
+        # Parcial 3: si la base no responde es un 503 (temporal, reintente), no un 500 (error mío).
+        # Con el circuito abierto esta respuesta sale en milisegundos, sin esperar ningún timeout.
+        log.warning("base_no_disponible", motivo=exc.motivo)
         return JSONResponse(
             status_code=503, content={"detail": str(exc)}, headers={"Retry-After": str(exc.reintentar_en)}
         )

@@ -1,4 +1,5 @@
 """Rutas de salud y diagnóstico (públicas: las consultan Consul y el orquestador, no un usuario)."""
+
 import structlog
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
@@ -8,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 # Importa la dependencia personalizada que inyecta la configuración
 from app.dependencias import ConfigDep
+from app.esquemas import SaludSalida, respuesta_documentada
 
 log = structlog.get_logger()
 
@@ -27,7 +29,11 @@ def live() -> dict:
     return {"estado": "activo"}
 
 
-@router.get("/health/ready")
+@router.get(
+    "/health/ready",
+    response_model=SaludSalida,
+    responses={503: respuesta_documentada(SaludSalida, "La base no responde: el pod sale del Service (NotReady)")},
+)
 async def ready(request: Request):
     # Readiness: "puedo atender peticiones de verdad". Toca la base; si falla, NO está lista.
     # Consul registra ESTA comprobación: una réplica registrada pero rota es peor que una ausente.
@@ -40,7 +46,7 @@ async def ready(request: Request):
 
 
 @router.get("/diagnostico")
-def diagnostico(config: ConfigDep) -> dict:
+def diagnostico(config: ConfigDep, request: Request) -> dict:
     # Endpoint de inspección: solo valores NO sensibles (jamás url_bd con contraseña ni la URL de claves)
     return {
         "entorno": config.entorno,
@@ -51,4 +57,6 @@ def diagnostico(config: ConfigDep) -> dict:
         "tipo_repositorio": config.tipo_repositorio,
         "seguridad_activa": config.seguridad_activa,
         "mamparo_max_concurrentes": config.mamparo_max_concurrentes,
+        # Parcial 3: closed / open / half-open (con repositorio en memoria no hay circuito)
+        "estado_circuito_base": getattr(request.app.state.repositorio, "estado", "sin-circuito"),
     }

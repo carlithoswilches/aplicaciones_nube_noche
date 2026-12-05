@@ -1,5 +1,6 @@
 """Pruebas de persistencia (criterio D2): el repositorio SQL cumple el mismo contrato que memoria
 y los datos sobreviven a un reinicio (se crea una app nueva sobre el mismo archivo SQLite)."""
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -10,6 +11,7 @@ from app.main import crear_app
 from app.repositorios import crear_repositorio
 from app.repositorios.memoria import RepositorioMemoria
 from app.repositorios.sql import RepositorioSQL, crear_motor
+from app.resiliencia import RepositorioConCircuito
 from tests.conftest import AMBITOS_TODOS, auth, cuerpo_escenario
 
 
@@ -47,8 +49,9 @@ def test_contrato_duplicado_y_no_encontrado(repo):
 
 def test_contrato_reemplazar_conserva_autoria_y_eliminar_es_fisico(repo):
     repo.crear(_escenario("a"))
-    cambiado = repo.reemplazar(1, Escenario(nombre="a2", slo=0.9, servicios=[ServicioEscenario("x", 0.9, 1)],
-                                            creado_por="otro"))
+    cambiado = repo.reemplazar(
+        1, Escenario(nombre="a2", slo=0.9, servicios=[ServicioEscenario("x", 0.9, 1)], creado_por="otro")
+    )
     assert cambiado.nombre == "a2" and cambiado.creado_por == "ana"  # el autor original NO cambia
     repo.eliminar(1)
     assert repo.contar() == 0
@@ -57,7 +60,9 @@ def test_contrato_reemplazar_conserva_autoria_y_eliminar_es_fisico(repo):
 def test_la_fabrica_elige_el_repositorio_por_configuracion(tmp_path):
     assert isinstance(crear_repositorio(Configuracion(tipo_repositorio="memoria")), RepositorioMemoria)
     sql = crear_repositorio(Configuracion(tipo_repositorio="sql", url_bd=f"sqlite:///{tmp_path}/x.db"))
-    assert isinstance(sql, RepositorioSQL)
+    # Parcial 3: el repositorio SQL llega envuelto en el circuito (mismo Protocol, una capa más)
+    assert isinstance(sql, RepositorioConCircuito)
+    assert isinstance(sql._repo, RepositorioSQL)
 
 
 def test_los_datos_sobreviven_al_reinicio(tmp_path, emisor):

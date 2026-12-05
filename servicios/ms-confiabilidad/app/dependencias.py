@@ -1,7 +1,8 @@
 """Dependencias que FastAPI inyecta en las rutas: configuración, servicios y seguridad."""
+
 # Callable para tipar la fábrica de ámbitos; Annotated para los alias reutilizables
-from collections.abc import Callable
-from typing import Annotated
+from collections.abc import Callable, Coroutine
+from typing import Annotated, Any
 
 import jwt
 from fastapi import Depends, HTTPException, Request, status
@@ -79,7 +80,7 @@ async def usuario_actual(cred: Credenciales, config: ConfigDep) -> Usuario:
 UsuarioActual = Annotated[Usuario, Depends(usuario_actual)]
 
 
-def requiere_ambito(ambito: str) -> Callable[..., Usuario]:
+def requiere_ambito(ambito: str) -> Callable[..., Coroutine[Any, Any, Usuario]]:
     """Fábrica de dependencias: la política se declara UNA vez y se reutiliza en cada ruta."""
 
     async def verificador(usuario: UsuarioActual) -> Usuario:

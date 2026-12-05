@@ -1,11 +1,12 @@
 """Pruebas de observabilidad (criterio D4): registros JSON correlacionados, censura, métricas y trazas."""
+
 import json
 
 import structlog
 from fastapi.testclient import TestClient
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from app.main import crear_app
+from app.main import VERSION, crear_app
 from app.observabilidad import configurar_registros, configurar_trazas
 from tests.conftest import AMBITOS_TODOS, auth, cuerpo_escenario
 
@@ -60,7 +61,7 @@ def test_metricas_propias_con_nombres_exactos_y_baja_cardinalidad(api):
     assert "confiabilidad_escenarios_guardados" in texto
     # Atributos finitos (operacion): jamás el nombre del escenario ni su id como etiqueta
     assert 'operacion="crear"' in texto
-    assert "metricas-1" not in texto and 'escenario_id=' not in texto
+    assert "metricas-1" not in texto and "escenario_id=" not in texto
 
 
 # ---------- Trazas ----------
@@ -78,7 +79,7 @@ def test_tramo_manual_lleva_recurso_y_atributos(emisor, config):
     assert tramo.attributes["confiabilidad.operacion"] == "crear"
     assert tramo.attributes["confiabilidad.servicios"] == 5
     assert tramo.resource.attributes["service.name"] == "ms-confiabilidad"
-    assert tramo.resource.attributes["service.version"] == "2.0.0"
+    assert tramo.resource.attributes["service.version"] == VERSION  # la versión sale de main.py
     assert tramo.resource.attributes["deployment.environment"] == "test"
 
 

@@ -1,4 +1,5 @@
 """Configuración del servicio (factor III): se lee del entorno, no del código."""
+
 # Permite almacenar en caché el resultado de la función para evitar releer las variables de entorno
 from functools import lru_cache
 
@@ -45,8 +46,12 @@ class Configuracion(BaseSettings):
     # Qué repositorio usa el servicio: "sql" en dev/prod y "memoria" en las pruebas
     tipo_repositorio: Literal["memoria", "sql"] = "sql"
 
-    # Cadena de conexión. SQLite por defecto: el archivo vive en ./data y sobrevive al reinicio
+    # Cadena de conexión. SQLite por defecto (solo local); en Kubernetes llega desde el Secret con PostgreSQL
     url_bd: str = "sqlite:///./data/confiabilidad.db"
+
+    # Parcial 3: segundos máximos para conectar a la base. Corto a propósito: la sonda de
+    # readiness tiene 3 s de plazo y no queremos hilos colgados esperando a una base caída
+    bd_timeout_conexion: int = Field(default=2, ge=1, le=30)
 
     # Tope de filas por página en los listados (si piden más, 422)
     pagina_tamano_maximo: int = Field(default=100, ge=1, le=200)
@@ -106,6 +111,17 @@ class Configuracion(BaseSettings):
         """Falla temprano: un servicio en dev o prod jamás arranca sin seguridad."""
         if self.entorno in {"dev", "prod"} and not self.seguridad_activa:
             raise ValueError("seguridad_activa=false solo se permite en local y test")
+        return self
+
+    @model_validator(mode="after")
+    def base_compartida_en_dev_y_prod(self) -> "Configuracion":
+        """Parcial 3: con 3 réplicas, SQLite dejaría una base distinta en cada pod.
+
+        Por eso en dev y prod el servicio NO arranca con SQLite (fallo temprano, factor III):
+        las réplicas no guardan estado propio y todas ven la misma base PostgreSQL.
+        """
+        if self.entorno in {"dev", "prod"} and self.tipo_repositorio == "sql" and self.url_bd.startswith("sqlite"):
+            raise ValueError("en dev y prod url_bd debe apuntar a PostgreSQL (las réplicas comparten la base)")
         return self
 
 

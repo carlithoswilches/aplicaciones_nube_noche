@@ -33,3 +33,12 @@ class SistemaSaturado(Exception):
     def __init__(self, reintentar_en: int = 1) -> None:
         super().__init__("Servicio saturado, intente de nuevo")
         self.reintentar_en = reintentar_en
+
+
+class BaseNoDisponible(Exception):
+    """Parcial 3: la base no responde o el circuito está abierto (503 + Retry-After, nunca un 500)."""
+
+    def __init__(self, motivo: str, reintentar_en: int = 5) -> None:
+        super().__init__(f"La base de datos no esta disponible: {motivo}")
+        self.motivo = motivo
+        self.reintentar_en = reintentar_en
