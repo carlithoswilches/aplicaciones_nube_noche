@@ -4,6 +4,9 @@ CLUSTER   ?= andino
 NS        ?= mercadoandino
 KIND_NODO ?= kindest/node:v1.36.4
 UV_IMAGEN ?= ghcr.io/astral-sh/uv:0.13.7-python3.13-trixie-slim
+# Con el kind.yaml de la raíz (llega con A10) el clúster publica el perímetro en 127.0.0.1:8080.
+# En la rama de A06 sola ese archivo no existe: se crea el clúster igual, sin ese puerto.
+KIND_CONFIG := $(wildcard ../../k8s/kind.yaml)
 
 .PHONY: imagen cluster secretos desplegar probar probar-aleatorio calidad probar-contenedor carga caos
 
@@ -11,7 +14,7 @@ imagen:
 	docker build -t $(IMAGEN) .
 
 cluster:
-	kind create cluster --name $(CLUSTER) --image $(KIND_NODO) --config ../../k8s/kind.yaml
+	kind create cluster --name $(CLUSTER) --image $(KIND_NODO) $(if $(KIND_CONFIG),--config $(KIND_CONFIG))
 	kubectl create namespace $(NS)
 
 secretos:
