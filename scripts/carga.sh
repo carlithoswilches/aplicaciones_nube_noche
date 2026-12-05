@@ -16,7 +16,7 @@ PREFIJO="${3:-carga}"
 shift $(( $# < 3 ? $# : 3 ))
 CLUSTER="${CLUSTER:-andino}"
 LOCUST="${LOCUST:-locustio/locust:2.48.0}"
-RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
+RAIZ="${RAIZ:-$(cd "$(dirname "$0")/.." && pwd)}"  # se puede pasar desde afuera, como en caos y e2e
 # Ruta que entiende Docker: en Git Bash `pwd -W` da C:/...; en Linux no existe y sirve pwd
 RAIZ_DOCKER="$(cd "$RAIZ" && (pwd -W 2>/dev/null || pwd))"
 mkdir -p "$RAIZ/reportes" && chmod a+rwx "$RAIZ/reportes"  # el usuario de la imagen de Locust escribe ahí
