@@ -22,6 +22,8 @@ data:
   BFF_URL_TOKEN: http://keycloak:8090/realms/mercadoandino/protocol/openid-connect/token
   BFF_CLIENTE_ID: bff-web
   BFF_LECTURA_PEDIDOS_SEGUNDOS: "8"
+  BFF_BREAKER_FALLOS: "5"
+  BFF_BREAKER_RESET_SEGUNDOS: "10"
 ---
 apiVersion: apps/v1
 kind: Deployment

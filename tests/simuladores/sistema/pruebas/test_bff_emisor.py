@@ -8,7 +8,7 @@ from pruebas.conftest import AUDIENCIA, EMISOR, Sistema
 from simulador.emisor import JwksLocal, LlaveFirma
 
 COMPRA = {"sku": "CAF-001", "unidades": 1, "medio_pago": "pse"}
-TOKEN = "/realms/mercadoandino/protocol/openid-connect/token"
+EMISION_DE_TOKENS = "/realms/mercadoandino/protocol/openid-connect/token"
 
 
 # ---------- BFF: fichas y catálogo del canal ----------
@@ -55,6 +55,27 @@ async def test_catalogo_se_degrada_sin_caerse_si_falla_el_inventario(
     fichas = (await api["bff-web"].get("/bff/v1/catalogo")).json()
     assert len(fichas) == 5 and not any(f["degradado"] for f in fichas)
     assert (await api["bff-web"].get("/bff/v1/catalogo", params={"limite": 21})).status_code == 422
+
+
+async def test_con_inventario_caido_el_circuito_del_bff_se_abre_y_responde_sin_esperar(
+    api: dict[str, httpx.AsyncClient], sistema: Sistema
+) -> None:
+    bff = api["bff-web"]
+    sistema.red.caidos.add("ms-inventario")
+    for _ in range(3):  # breaker_fallos=3 en el sistema de pruebas
+        assert (await bff.get("/bff/v1/fichas/CAF-001")).status_code == 503
+    llamadas = sistema.red.cuantas("ms-inventario")
+    # Abierto: la ficha falla al instante con Retry-After y el catálogo se degrada SIN llamar a inventario
+    r = await bff.get("/bff/v1/fichas/CAF-001")
+    assert (r.status_code, r.json()["circuito"], r.headers["Retry-After"]) == (503, "abierto", "10")
+    assert all(f["degradado"] for f in (await bff.get("/bff/v1/catalogo")).json())
+    assert sistema.red.cuantas("ms-inventario") == llamadas  # ni lo intentó
+    assert (await bff.get("/diagnostico")).json()["circuitos"]["ms-inventario"] == "open"
+    # Inventario vuelve y pasan los 10 s: la llamada de prueba sale bien y el circuito se cierra
+    sistema.red.caidos.discard("ms-inventario")
+    sistema.reloj.avanzar(10)
+    assert (await bff.get("/bff/v1/fichas/CAF-001")).json()["disponible"] == 100
+    assert (await bff.get("/diagnostico")).json()["circuitos"]["ms-inventario"] == "closed"
 
 
 async def test_catalogo_sin_ms_catalogo_si_falla(api: dict[str, httpx.AsyncClient], sistema: Sistema) -> None:
@@ -168,7 +189,7 @@ async def test_compra_sin_token_401_y_sin_ambito_403(sistema: Sistema) -> None:
 
 async def pedir_token(sistema: Sistema, **campos: str) -> httpx.Response:
     async with sistema.cliente("keycloak") as kc:
-        return await kc.post(TOKEN, data=campos)
+        return await kc.post(EMISION_DE_TOKENS, data=campos)
 
 
 async def test_ana_cliente_obtiene_un_token_que_los_servicios_aceptan(sistema: Sistema) -> None:
@@ -253,7 +274,8 @@ async def test_cuenta_sin_credencial_configurada_queda_deshabilitada() -> None:
     app = emisor.crear_app(emisor.Configuracion(entorno="test"))  # sin claves: nadie entra
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://keycloak") as kc:
         r = await kc.post(
-            TOKEN, data={"grant_type": "password", "client_id": "app-web", "username": "ana.cliente", "password": ""}
+            EMISION_DE_TOKENS,
+            data={"grant_type": "password", "client_id": "app-web", "username": "ana.cliente", "password": ""},
         )
     assert r.status_code == 401
 

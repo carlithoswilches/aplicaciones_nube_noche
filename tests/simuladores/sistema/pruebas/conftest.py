@@ -151,7 +151,11 @@ def armar_sistema(exportador: SpanExporter | None = None, breaker_fallos: int = 
             reloj=reloj,
             **opciones(),
         ),
-        "bff-web": bff.crear_app(bff.Configuracion(**comunes, cliente_secreto=claves["bff"]), **opciones()),
+        "bff-web": bff.crear_app(
+            bff.Configuracion(**comunes, cliente_secreto=claves["bff"], breaker_fallos=breaker_fallos),
+            reloj=reloj,
+            **opciones(),
+        ),
     }
     for host, app in sistema.apps.items():
         red.conectar(host, app)

@@ -6,6 +6,8 @@ token del usuario y la MISMA Idempotency-Key.
 """
 
 import asyncio
+import time
+from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -16,6 +18,7 @@ from pydantic_settings import SettingsConfigDict
 
 from simulador.comun import (
     ERRORES_SEGURIDAD,
+    Circuito,
     ConfiguracionComun,
     Dependencia,
     ErrorHttp,
@@ -45,6 +48,10 @@ class Configuracion(ConfiguracionComun):
     cliente_secreto: str = ""  # del Secret bff-web-secret
     # Presupuesto de timeouts: el BFF espera a pedidos 8 s (pedidos espera 3 s a cada dependencia)
     lectura_pedidos_segundos: float = Field(default=8.0, gt=0, le=30)
+    # Parcial 3: circuito hacia inventario. El caos E2 mostró que, sin él, cada ficha y cada catálogo
+    # degradado esperaba los 2 s del timeout de conexión mientras inventario estaba caído.
+    breaker_fallos: int = Field(default=5, ge=1, le=100)
+    breaker_reset_segundos: float = Field(default=10.0, gt=0, le=600)
 
 
 SkuRuta = Annotated[str, Path(min_length=3, max_length=20)]
@@ -92,12 +99,20 @@ def _compra(pedido: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def crear_app(config: Configuracion | None = None, **opciones: Any) -> FastAPI:
+def crear_app(
+    config: Configuracion | None = None, reloj: Callable[[], float] = time.monotonic, **opciones: Any
+) -> FastAPI:
     config = config or Configuracion()
-    app = crear_base("bff-web", "BFF web", config, **opciones)
     catalogo = Dependencia("ms-catalogo", config.url_catalogo)
-    inventario = Dependencia("ms-inventario", config.url_inventario)
+    # Con el circuito abierto la ficha falla en milisegundos y el catálogo se degrada sin esperar a nadie
+    hacia_inventario = Circuito(config.breaker_fallos, config.breaker_reset_segundos, reloj)
+    inventario = Dependencia("ms-inventario", config.url_inventario, hacia_inventario)
     pedidos = Dependencia("ms-pedidos", config.url_pedidos)
+
+    def estado_circuitos() -> dict[str, Any]:
+        return {"circuitos": {"ms-inventario": hacia_inventario.estado}}
+
+    app = crear_base("bff-web", "BFF web", config, diagnostico_extra=estado_circuitos, **opciones)
     tokens = TokenDeServicio(config.url_token, config.cliente_id, config.cliente_secreto)
     timeout_pedidos = httpx.Timeout(connect=2.0, read=config.lectura_pedidos_segundos, write=2.0, pool=1.0)
 
