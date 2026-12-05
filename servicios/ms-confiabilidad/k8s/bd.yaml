@@ -1,4 +1,4 @@
-# Base de datos PROPIA de ms-confiabilidad (base de datos por servicio, ADR-0001).
+# Base de datos PROPIA de ms-confiabilidad (base de datos por servicio, ADR-0013).
 # Las 3 réplicas del servicio no guardan nada en su disco: todas leen y escriben aquí.
 # StatefulSet (y no Deployment) porque la base necesita identidad estable y su propio volumen.
 apiVersion: v1
