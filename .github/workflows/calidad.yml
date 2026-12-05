@@ -3,9 +3,9 @@ name: calidad
 # La tubería que decide si MercadoAndino se despliega (A10 · Parcial 3). Detalle de cada etapa y de
 # su criterio de parada en docs/TUBERIA.md.
 #
-#   reglas ──┐
-#   calidad ─┼─► imagenes (6 servicios + keycloak-sim) ─► kind (12 verificaciones, carga y caos)
-#   contrato ┘
+#   descubrir (¿real o simulado?) ─┬─ calidad ─┐
+#   reglas ────────────────────────┼───────────┼─► imagenes (6 servicios + keycloak-sim) ─► kind
+#   contrato ──────────────────────┴───────────┘          (12 verificaciones, carga y caos)
 #
 # En cada push corren las etapas rápidas (≈ 10 min). El clúster kind (≈ 30 min) corre en los Pull
 # Request hacia main, en main, cada noche y a mano: es lento y depende de más piezas (ADR-0011).
@@ -75,22 +75,48 @@ jobs:
           done
           exit "$faltan"
 
+  # ─────────────── Etapa 0 · qué se despliega: servicio real o simulador (segundos) ───────────────
+  # La misma regla del Makefile: si existe servicios/<svc>/k8s/kustomization.yaml se prueba, se
+  # construye y se despliega el servicio REAL; si no, su simulador (ADR-0004). Cuando un compañero
+  # integra su servicio, las matrices de calidad e imágenes crecen solas y nadie toca este archivo.
+  descubrir:
+    name: Descubrir · servicio real o simulador
+    runs-on: ubuntu-24.04
+    outputs:
+      calidad: ${{ steps.matriz.outputs.calidad }}
+      imagenes: ${{ steps.matriz.outputs.imagenes }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Armar las matrices
+        id: matriz
+        run: |
+          calidad='[{"nombre":"simuladores","carpeta":"tests/simuladores/sistema","paquete":"simulador"}]'
+          imagenes='[{"servicio":"keycloak-sim","contexto":"tests/simuladores/sistema","simulado":"keycloak","puerto":"8090"}]'
+          for par in ms-catalogo:8001 ms-inventario:8002 ms-pedidos:8003 ms-pagos:8004 bff-web:8080 ms-confiabilidad:8005; do
+            svc="${par%%:*}"; puerto="${par##*:}"
+            if [ -f "servicios/$svc/k8s/kustomization.yaml" ]; then
+              echo "$svc: servicio real"
+              calidad=$(jq -c --arg s "$svc" '. + [{nombre: $s, carpeta: ("servicios/" + $s), paquete: "app"}]' <<< "$calidad")
+              imagenes=$(jq -c --arg s "$svc" --arg p "$puerto"                 '. + [{servicio: $s, contexto: ("servicios/" + $s), simulado: "", puerto: $p}]' <<< "$imagenes")
+            else
+              echo "$svc: simulador"
+              imagenes=$(jq -c --arg s "$svc" --arg p "$puerto"                 '. + [{servicio: $s, contexto: "tests/simuladores/sistema", simulado: $s, puerto: $p}]' <<< "$imagenes")
+            fi
+          done
+          echo "calidad=$calidad" >> "$GITHUB_OUTPUT"
+          echo "imagenes=$imagenes" >> "$GITHUB_OUTPUT"
+
   # ─────────────── Etapa 1 · calidad por proyecto (≈ 4 min) ───────────────
-  # Un trabajo por cada código que se despliega: el ms-confiabilidad real y los simuladores que
-  # reemplazan a los servicios que aún no llegan. Cualquier hallazgo detiene la tubería.
+  # Un trabajo por cada código que se despliega: cada servicio real y los simuladores que reemplazan
+  # a los que aún no llegan. Cualquier hallazgo detiene la tubería.
   calidad:
     name: Calidad · ${{ matrix.nombre }}
+    needs: descubrir
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - nombre: ms-confiabilidad
-            carpeta: servicios/ms-confiabilidad
-            paquete: app
-          - nombre: simuladores
-            carpeta: tests/simuladores/sistema
-            paquete: simulador
+        include: ${{ fromJSON(needs.descubrir.outputs.calidad) }}
     defaults:
       run:
         shell: bash
@@ -173,7 +199,7 @@ jobs:
   # ─────────────── Etapa 2 · imágenes (≈ 3 min con caché) ───────────────
   imagenes:
     name: Imagen · ${{ matrix.servicio }}
-    needs: [reglas, calidad, contrato]
+    needs: [descubrir, reglas, calidad, contrato]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -181,14 +207,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {servicio: ms-confiabilidad, contexto: servicios/ms-confiabilidad, simulado: "", puerto: "8005"}
-          - {servicio: ms-catalogo, contexto: tests/simuladores/sistema, simulado: ms-catalogo, puerto: "8001"}
-          - {servicio: ms-inventario, contexto: tests/simuladores/sistema, simulado: ms-inventario, puerto: "8002"}
-          - {servicio: ms-pedidos, contexto: tests/simuladores/sistema, simulado: ms-pedidos, puerto: "8003"}
-          - {servicio: ms-pagos, contexto: tests/simuladores/sistema, simulado: ms-pagos, puerto: "8004"}
-          - {servicio: bff-web, contexto: tests/simuladores/sistema, simulado: bff-web, puerto: "8080"}
-          - {servicio: keycloak-sim, contexto: tests/simuladores/sistema, simulado: keycloak, puerto: "8090"}
+        include: ${{ fromJSON(needs.descubrir.outputs.imagenes) }}
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Nombre de la imagen por SHA (nunca latest)

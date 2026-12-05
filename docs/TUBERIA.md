@@ -12,8 +12,10 @@ decisión de fondo en la [ADR-0011 «contrato frente a extremo a extremo»](adr/
 ```mermaid
 flowchart LR
     E([push · PR a main · 2:00 a. m. · a mano]) --> R
-    E --> C
+    E --> Q
     E --> K
+    Q["0 · descubrir<br/>¿servicio real o simulador?"] --> C
+    Q --> I
     R["0 · reglas<br/>verificadores del docente<br/>nunca latest · índice de ADR"]
     C["1 · calidad ×2<br/>ruff · mypy · bandit · pip-audit<br/>pytest ramas ≥ 80 % en dos órdenes"]
     K["1 · contrato<br/>Schemathesis ×6 · Pact<br/>ruptura a propósito"]
@@ -35,6 +37,7 @@ corren con `bash -eo pipefail`, así que un error en medio de una tubería de co
 
 | Etapa | Qué corre | Se detiene si... | Tiempo |
 |---|---|---|---|
+| **0 · descubrir** | La regla del Makefile: si `servicios/<svc>/k8s/kustomization.yaml` existe, el servicio es real y entra a las matrices de calidad e imágenes con su carpeta; si no, entra su simulador. Cuando un compañero integra su servicio, la tubería lo prueba, lo escanea y lo despliega sin tocar el YAML | no se detiene: solo arma las matrices | segundos |
 | **0 · reglas** | `scripts/verificar_estructura.sh` y `verificar_parcial2.sh` (los del docente), que ninguna capa `app/servicios/` importe FastAPI, que ninguna imagen use `latest` o vaya sin versión, que cada ADR esté en el índice | cualquier verificador sale con error: falta un archivo obligatorio, hay un `.env` o una credencial escrita en el código, una imagen sin versión, una ADR sin enlazar | segundos |
 | **1 · calidad** (una por proyecto que se despliega: ms-confiabilidad y simuladores) | `uv sync --frozen`, `ruff check` y `ruff format --check`, `mypy`, `bandit`, `pip-audit`, pytest en orden fijo con cobertura de **ramas** y luego en orden aleatorio | **un solo hallazgo** de cualquier herramienta, una prueba roja, cobertura de ramas menor a 80 %, o un resultado distinto entre los dos órdenes | ≈ 4 min |
 | **1 · contrato** | Schemathesis sobre los seis `openapi.json`, Pact pedidos → inventario (consumidor y proveedor), y la **ruptura a propósito**: renombra `disponible` → `stock` en inventario y exige que Pact falle | una ruta responde algo que su contrato no dice (código, esquema, 5xx, acepta datos inválidos, responde sin token), inventario no cumple lo que pedidos usa, **o la ruptura a propósito NO falla** | ≈ 3 min |
