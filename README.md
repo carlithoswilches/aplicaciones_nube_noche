@@ -88,7 +88,7 @@ de `tests/simuladores/sistema`. Alrededor: Traefik (perímetro), OpenTelemetry C
 | [`docs/TUBERIA.md`](docs/TUBERIA.md) | La tubería de CI: diagrama de etapas y criterio de parada de cada una (A10) |
 | [`docs/adr/`](docs/adr/README.md) | Las ADR numeradas del grupo, con su índice |
 | [`docs/PRODUCCION.md`](docs/PRODUCCION.md) | Lista de verificación de producción con evidencia por casilla y deuda técnica |
-| [`docs/arquitectura/`](docs/arquitectura/README.md) | C4 (contexto, contenedores y despliegue en Kubernetes) y modelo de amenazas |
+| [`docs/arquitectura/c4-despliegue-y-amenazas.md`](docs/arquitectura/c4-despliegue-y-amenazas.md) | C4 (contexto, contenedores y despliegue en Kubernetes) y modelo de amenazas |
 | [`docs/DISPONIBILIDAD.md`](docs/DISPONIBILIDAD.md) | Disponibilidad calculada y medida (A06) |
 | [`tests/README.md`](tests/README.md) | Las pruebas transversales, el contrato y su matriz de trazabilidad (A10) |
 | [`servicios/ms-confiabilidad/README.md`](servicios/ms-confiabilidad/README.md) | ms-confiabilidad: imagen, manifiestos, pruebas, carga y caos (A06) |

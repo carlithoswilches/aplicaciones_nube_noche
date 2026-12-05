@@ -2,8 +2,9 @@
 
 > Versión de integración, escrita por A10 con el sistema desplegado en kind (5 de diciembre de 2026).
 > Describe lo que corre HOY: ms-confiabilidad real y simuladores con el mismo contrato para los
-> servicios que aún no llegan ([ADR-0004](../adr/0004-simuladores-para-lo-que-falta.md)). A11 la
-> completa con el nivel de componentes, el UML de los casos de uso críticos y los SLO.
+> servicios que aún no llegan ([ADR-0004](../adr/0004-simuladores-para-lo-que-falta.md)). Va en un
+> archivo aparte para no chocar con el trabajo de A11 (`docs/arquitectura/README.md`, en su PR), que
+> trae el nivel de componentes, el UML de los casos de uso críticos y los SLO.
 
 Los diagramas son código Mermaid: GitHub los dibuja y cambian en el mismo Pull Request que el
 sistema. Las etiquetas siguen la notación C4: nombre, `[tipo · tecnología]` y responsabilidad.

@@ -27,7 +27,7 @@ sin marcar es deuda técnica reconocida: está abajo, con su riesgo y lo que har
 | ☑ | PodDisruptionBudget (mínimo 2 disponibles) | `kubectl get pdb` | [ensayo.txt](evidencias/p3/ensayo.txt) |
 | ☑ | Autoescalado de ms-confiabilidad (3 a 6) | `kubectl get hpa` después de la carga: subió a 4 con la CPU al 74 % y volvió a 3 | [carga.txt](evidencias/p3/carga.txt), [ADR-0014](adr/0014-hpa-confiabilidad.md) |
 | ☑ | Los datos sobreviven al pod de la base | borrar `confiabilidad-bd-0` y volver a leer el escenario | [vivo.txt](evidencias/ms-confiabilidad/p3/vivo.txt) |
-| ☑ | Pods sin privilegios (Pod Security `restricted`) | etiqueta del namespace; un pod como root se rechaza al crearse | [amenazas.txt](evidencias/p3/amenazas.txt), [modelo de amenazas](arquitectura/README.md#4-modelo-de-amenazas-del-contenedor-y-de-kubernetes) |
+| ☑ | Pods sin privilegios (Pod Security `restricted`) | etiqueta del namespace; un pod como root se rechaza al crearse | [amenazas.txt](evidencias/p3/amenazas.txt), [modelo de amenazas](arquitectura/c4-despliegue-y-amenazas.md#4-modelo-de-amenazas-del-contenedor-y-de-kubernetes) |
 | ☑ | Secretos generados al desplegar, uno por servicio | `scripts/crear_secretos.sh` | [ADR-0009](adr/0009-secretos-generados-al-desplegar.md) |
 | ☐ | NetworkPolicy para TODOS los servicios | solo la base de ms-confiabilidad la tiene, y funciona: otro pod no conecta ([amenazas.txt](evidencias/p3/amenazas.txt)) | deuda D5 |
 
