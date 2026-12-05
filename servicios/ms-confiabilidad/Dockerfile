@@ -35,5 +35,8 @@ EXPOSE 8005
 # Docker revisa la vitalidad (no la base): si el proceso deja de responder, se marca "unhealthy"
 HEALTHCHECK --interval=30s --timeout=3s --start-period=15s --retries=3 \
   CMD ["python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8005/health/live', timeout=2)"]
-# Forma exec: uvicorn es el PID 1 y recibe SIGTERM directo (termina lo que está atendiendo y sale)
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8005"]
+# Forma exec: uvicorn es el PID 1 y recibe SIGTERM directo (termina lo que está atendiendo y sale).
+# --timeout-keep-alive 65: más que los 30 s con que Traefik cierra sus conexiones ociosas. Con el valor
+# por defecto (5 s) uvicorn cerraba una conexión justo cuando Traefik la reusaba: la carga de Locust
+# lo mostró como un 502 suelto en 18 361 peticiones. Cierra primero el cliente, nunca el servidor. ADR-0017
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8005", "--timeout-keep-alive", "65"]
