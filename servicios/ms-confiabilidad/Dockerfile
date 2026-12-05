@@ -1,27 +1,39 @@
-# Imagen base: Python 3.13 en versión "slim" (liviana, sin herramientas extra)
-FROM python:3.13-slim
+# Imagen de ms-confiabilidad (A06, Parcial 3).
+# Dos etapas: en la primera uv arma el entorno con las dependencias; a la segunda solo pasan
+# el entorno ya armado y el código. Compiladores, caché de uv y archivos de construcción se
+# quedan en la primera etapa y NO llegan a la imagen final.
 
-# Copia el ejecutable de uv desde su imagen oficial (misma versión que uso en mi PC)
-COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /bin/uv
-
-# Carpeta de trabajo dentro del contenedor
-WORKDIR /servicio
-
-# 1) PRIMERO solo las dependencias. Docker guarda cada paso en "capas":
-#    si solo cambio mi código, no vuelve a descargar FastAPI (build más rápido).
+# ---------- Etapa 1: construir el entorno (se descarta al terminar) ----------
+# Versión fija de uv y de Python (nunca "latest": la misma imagen hoy y dentro de un mes).
+# Alpine y no Debian slim: con slim la imagen pesaba 329 MB (límite 250) porque la base trae
+# mucho más sistema operativo. Todas las dependencias publican ruedas musllinux. ADR-0003
+FROM ghcr.io/astral-sh/uv:0.13.7-python3.13-alpine AS build
+# Bytecode precompilado (arranca más rápido), copiar en vez de enlazar, y nunca descargar otro Python
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+WORKDIR /app
+# Primero SOLO el manifiesto y el candado: esta capa se reutiliza mientras no cambien las dependencias
 COPY pyproject.toml uv.lock ./
-# --frozen: instala EXACTAMENTE lo de uv.lock | --no-dev: sin pytest ni httpx
-RUN uv sync --frozen --no-dev --no-install-project
-
-# 2) DESPUÉS el código
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-project
+# El código cambia casi a diario: va DESPUÉS para no invalidar la capa de dependencias
 COPY app ./app
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev
 
-# Usa el Python del entorno virtual que creó uv; muestra los logs al instante
-ENV PATH="/servicio/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1
-
-# Documenta el puerto de la ficha (8005)
+# ---------- Etapa 2: lo mínimo para ejecutar ----------
+# Mismo Python y mismo Alpine que la etapa 1 (el entorno virtual apunta a /usr/local/bin/python3)
+FROM python:3.13-alpine3.23 AS runtime
+# Usuario propio sin privilegios: uid y gid 10001, sin carpeta personal ni shell. Nunca root.
+RUN addgroup -g 10001 -S andino \
+ && adduser -u 10001 -G andino -S -D -H -s /sbin/nologin andino
+WORKDIR /app
+COPY --from=build --chown=andino:andino /app /app
+# Sin secretos aquí: las credenciales llegan en tiempo de ejecución (Secret de Kubernetes o env_file)
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+USER 10001
 EXPOSE 8005
-
-# 0.0.0.0 = escuchar en todas las interfaces (con 127.0.0.1 nadie fuera del contenedor llegaría)
+# Docker revisa la vitalidad (no la base): si el proceso deja de responder, se marca "unhealthy"
+HEALTHCHECK --interval=30s --timeout=3s --start-period=15s --retries=3 \
+  CMD ["python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8005/health/live', timeout=2)"]
+# Forma exec: uvicorn es el PID 1 y recibe SIGTERM directo (termina lo que está atendiendo y sale)
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8005"]
