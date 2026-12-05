@@ -64,6 +64,16 @@ jobs:
           malas+=$(grep -rnE "^FROM\s+\S+:${movil}\b" --include=Dockerfile . || true)
           if [ -n "$malas" ]; then echo "$malas"; echo "::error::Imagen sin versión fija"; exit 1; fi
           echo "OK: todas las imágenes llevan versión"
+      # Una ADR que no está en el índice no la encuentra nadie (ADR-0001)
+      - name: Cada ADR está en el índice
+        run: |
+          faltan=0
+          for f in docs/adr/[0-9][0-9][0-9][0-9]-*.md; do
+            if ! grep -qF "($(basename "$f"))" docs/adr/README.md; then
+              echo "::error file=$f::No está enlazada en docs/adr/README.md"; faltan=1
+            fi
+          done
+          exit "$faltan"
 
   # ─────────────── Etapa 1 · calidad por proyecto (≈ 4 min) ───────────────
   # Un trabajo por cada código que se despliega: el ms-confiabilidad real y los simuladores que
