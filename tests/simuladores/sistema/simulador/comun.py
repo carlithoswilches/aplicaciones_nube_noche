@@ -606,4 +606,17 @@ def crear_base(
             datos.update(diagnostico_extra())
         return datos
 
+    # FastAPI responde 400 cuando el cuerpo ni siquiera se puede leer (bytes que no son JSON), pero no
+    # lo pone en el openapi.json. Schemathesis lo encontró (ST103): se documenta en toda ruta con cuerpo.
+    generar_openapi = app.openapi
+
+    def openapi_con_400() -> dict[str, Any]:
+        if app.openapi_schema is None:
+            for operaciones in generar_openapi().get("paths", {}).values():
+                for operacion in operaciones.values():
+                    if "requestBody" in operacion:
+                        operacion["responses"].setdefault("400", {"description": _DESCRIPCIONES[400]})
+        return app.openapi_schema or {}
+
+    app.openapi = openapi_con_400  # type: ignore[method-assign]
     return app

@@ -291,3 +291,16 @@ async def test_el_registro_anota_500_si_la_app_revienta_antes_de_responder(caplo
     with caplog.at_level(logging.INFO, logger="simulador"), pytest.raises(RuntimeError):
         await middleware({"type": "http", "path": "/api/v1/x", "method": "GET"}, recibir, enviar)
     assert '"ruta": "/api/v1/x", "estado": 500' in caplog.text
+
+
+def test_el_openapi_documenta_el_400_de_un_cuerpo_que_no_se_puede_leer() -> None:
+    # Lo encontró Schemathesis (ST103): FastAPI responde 400 con bytes que no son JSON y no lo documentaba
+    app = catalogo.crear_app(catalogo.Configuracion(entorno="test"))
+    esquema = app.openapi()
+    assert "400" in esquema["paths"]["/api/v1/productos"]["post"]["responses"]
+    assert "400" not in esquema["paths"]["/api/v1/productos"]["get"]["responses"]  # sin cuerpo, sin 400
+    assert app.openapi() is esquema  # se arma una sola vez
+    cuerpo_roto = TestClient(app).post(
+        "/api/v1/productos", content=b"\xff", headers={"Content-Type": "application/json"}
+    )
+    assert cuerpo_roto.status_code in (400, 401)  # 401 si la seguridad mira primero: ambos documentados
