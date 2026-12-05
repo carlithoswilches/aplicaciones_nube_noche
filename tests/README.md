@@ -46,21 +46,21 @@ uv run pytest -v
 
 Las pruebas que dependen de un servicio apagado se **saltan** (`SKIPPED`) con un mensaje que dice qué levantar. Nunca fallan en silencio, y las pruebas del detector y de los simuladores corren siempre, así el CI nunca pasa «sin verificar nada».
 
-## Integración continua (`.github/workflows/ci.yml`)
+## Integración continua (`.github/workflows/calidad.yml`)
 
-En cada Pull Request y en cada push a `main`:
+Desde el Parcial 3 la tubería tiene cinco etapas con puertas: descubrir (servicio real o
+simulador), reglas, calidad y contrato en paralelo → imágenes (trivy y publicación por SHA) → kind
+(las 12 verificaciones, carga y caos). Qué corre cada una y cuándo se detiene está en
+[`docs/TUBERIA.md`](../docs/TUBERIA.md).
 
-1. **Reglas:** `scripts/verificar_estructura.sh`, `scripts/verificar_parcial2.sh` (RS256, sin `verify_signature=False`, sin `print()`, mínimo de pruebas) y `grep` que exige que ninguna capa `app/servicios/` importe FastAPI.
-2. **Descubrir:** lista los servicios que tienen `pyproject.toml`. La matriz crece sola cuando un compañero integra su servicio.
-3. **Matriz por servicio:** `uv sync`, `ruff check`, `pytest --cov=app --cov-fail-under=70` (resumen en la pestaña *Summary*) y `docker build` de la imagen si el servicio trae `Dockerfile`.
-4. **Transversales:** `uv run pytest -v` en esta carpeta.
+### Umbral de cobertura: 80 % de RAMAS (antes 70 % de líneas)
 
-### Umbral de cobertura: 70 %
-
-- **Por qué no 100 %:** obliga a probar líneas triviales (por ejemplo, los `__init__.py` o los registros de log) y premia pruebas que no verifican nada.
-- **Por qué no 50 %:** con la mitad del código sin ejecutar, pueden quedar sin probar reglas de negocio completas, como el 409 de una reserva.
-- **70 %** es un punto medio habitual: cubre los caminos principales y los errores de negocio. Como referencia, `ms-confiabilidad` (A06) tiene **96 %**.
-- Si un servicio baja del 70 %, su trabajo en la matriz queda en rojo y el PR no debería integrarse.
+- **Ramas y no líneas:** un `if` con una sola de sus dos salidas probada cuenta como línea cubierta,
+  pero como rama a medias. El Parcial 3 pide ramas y presentar líneas como ramas anula la nota.
+- **80 %** es el piso del enunciado para cada servicio. No subí a 100 %: obliga a probar ramas
+  triviales (registros, `__repr__`) y premia pruebas que no verifican nada.
+- Hoy: ms-confiabilidad **95,88 %**, simuladores **98,90 %**. Si un proyecto baja de 80 %, la etapa
+  de calidad queda en rojo y no se construye ninguna imagen.
 
 ## Matriz de trazabilidad (requisito → prueba)
 
@@ -136,4 +136,51 @@ Cómo se salta lo que falta: las pruebas que leen el código real de un servicio
 
 1. **¿Por qué probar `alg=none` y HS256 es seguridad y no un lujo?** Porque son los dos ataques clásicos a un JWT: un token sin firma, o firmado con la clave *pública* usada como secreto HMAC. Si el servicio acepta el algoritmo que declara el token, cualquiera puede fabricar un token «válido».
 2. **¿Cómo se prueba un circuito sin esperar 30 s?** El tiempo de reinicio es un parámetro (`reset_segundos`): la prueba usa 0,05 s y un `asyncio.sleep(0.08)`. El comportamiento es el mismo; solo cambia la escala del tiempo.
-3. **¿Qué umbral de cobertura?** 70 % (ver arriba): cubre los caminos de negocio sin obligar a probar líneas triviales, y con 100 % se premian pruebas que no verifican nada.
+3. **¿Qué umbral de cobertura?** En el Parcial 2 era 70 % de líneas; desde el Parcial 3 es 80 % de **ramas** (ver arriba): cubre los caminos de negocio sin obligar a probar líneas triviales, y con 100 % se premian pruebas que no verifican nada.
+
+## Parcial 3: contrato transversal, carga, caos e integración en kind
+
+| Archivo | Qué prueba |
+|---|---|
+| `contrato/test_openapi_seis_servicios.py` | **Schemathesis** sobre los seis `openapi.json` (los cinco simuladores y el ms-confiabilidad real), en memoria y sin red: genera peticiones válidas e inválidas para cada ruta y aplica siete chequeos (sin 5xx, códigos y esquemas documentados, cabeceras, rechazo de datos inválidos y 401 sin token). 25 ejemplos por ruta con `derandomize=True`: lo que falla en la CI falla igual en local |
+| `contrato/test_pact_pedidos_inventario.py` | **Pact V4** entre pedidos (consumidor) e inventario (proveedor): el código real del simulador de pedidos deja escrito lo que usa (4 interacciones), inventario lo cumple, y con `disponible` → `stock` el verificador falla |
+| `contrato/pacts/ms-pedidos-ms-inventario.json` | El contrato generado; se versiona y la CI lo publica como artefacto |
+| `carga/locustfile.py` | Usuarios *Comprador* (catálogo, ficha y compra) y *Operador* (disponibilidad y escenarios) para `make carga`, `make caos` y la verificación 12 |
+| `simuladores/sistema/` | Los simuladores que se despliegan en kind mientras llegan los servicios reales, con sus propias 88 pruebas |
+| `../scripts/e2e-k8s.sh`, `carga.sh`, `caos.sh` | Las 12 verificaciones de integración, Locust dentro de la red de kind y los tres experimentos de caos |
+
+### Cómo ejecutar
+
+```bash
+cd tests
+uv sync --frozen
+uv run pytest -q -p no:randomly      # todo en orden fijo
+uv run pytest -q -p randomly         # todo en orden aleatorio: tiene que dar lo mismo
+uv run pytest -q contrato/test_pact_pedidos_inventario.py     # solo Pact
+uv run pytest -q contrato/test_openapi_seis_servicios.py      # solo Schemathesis
+```
+
+Las pruebas del Parcial 2 que leen el código real de un servicio siguen saltándose con un mensaje
+mientras su dueño no lo integre: se activan solas cuando llega. Salidas completas en
+[`docs/evidencias/p3/contrato.txt`](../docs/evidencias/p3/contrato.txt).
+
+### Matriz de trazabilidad del Parcial 3 (criterio de A10 → prueba → evidencia)
+
+| Criterio | Requisito | Dónde se prueba | Evidencia |
+|---|---|---|---|
+| F1 | Seis imágenes con caché de capas, etiquetadas por SHA, publicadas, nunca `latest` | etapa «imágenes» de `calidad.yml`; paso «Ninguna imagen con latest» | resumen de la corrida; `ghcr.io/carlithoswilches/<servicio>:<sha>` |
+| F2 | kind en Actions, despliegue y `scripts/e2e-k8s.sh`; falla si una sonda no pasa a listo | etapa «kind»: `make desplegar` (cada `rollout status` con tiempo límite) y `make e2e` | artefacto `informes-carga-caos-e2e`; [`e2e.txt`](../docs/evidencias/p3/e2e.txt) |
+| F3 | Schemathesis sobre los seis `openapi.json` | `test_openapi_seis_servicios.py::test_<servicio>_cumple_su_openapi` (6 pruebas, 76 subcasos) | [`contrato.txt`](../docs/evidencias/p3/contrato.txt) |
+| F3 | Pact entre pedidos e inventario | `test_pedidos_deja_escrito_lo_que_necesita_de_inventario`, `test_inventario_cumple_el_contrato_de_pedidos` | [`contrato.txt`](../docs/evidencias/p3/contrato.txt) |
+| F3 · F5 | Roto a propósito, el flujo falla antes de desplegar | `test_si_inventario_renombra_disponible_a_stock_el_contrato_falla` y el paso de la CI «Romper el contrato a propósito» | [`contrato.txt`](../docs/evidencias/p3/contrato.txt) |
+| F4 | ruff, mypy, bandit, pip-audit, trivy y ramas ≥ 80 % por servicio | etapas «calidad» (por proyecto) e «imágenes» | [`calidad.txt`](../docs/evidencias/p3/calidad.txt), [`imagenes.txt`](../docs/evidencias/p3/imagenes.txt) |
+| F5 | Informes de carga y de caos como artefactos | etapa «kind»: `make carga` y `make caos` | [`carga.txt`](../docs/evidencias/p3/carga.txt), [`caos.md`](../docs/evidencias/p3/caos.md) |
+| F5 | Prueba del circuito | `simuladores/sistema/pruebas`: circuitos de pedidos y del BFF con reloj falso; verificación 10 en kind | [`e2e.txt`](../docs/evidencias/p3/e2e.txt) |
+| F6 | Documento de la tubería y ADR «contrato frente a extremo a extremo» | [`docs/TUBERIA.md`](../docs/TUBERIA.md), [ADR-0011](../docs/adr/0011-contrato-frente-a-extremo-a-extremo.md) | — |
+
+### Preguntas de sustentación y cambio en vivo (Parcial 3)
+
+Las tres preguntas de la ficha (la tubería de los cuarenta minutos, por qué solo tres o cuatro
+recorridos E2E y qué hacer con una prueba intermitente) están respondidas en
+[`docs/TUBERIA.md` §5](../docs/TUBERIA.md#5-preguntas-de-la-sustentación), y el cambio en vivo
+(romper `disponible` → `stock` y ver la tubería en rojo antes de desplegar) en el §6.
