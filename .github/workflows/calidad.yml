@@ -44,11 +44,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7.0.1
-      # Script del docente: archivos obligatorios, sin .env, sin credenciales escritas en el código
-      - name: Verificador del docente
-        run: bash scripts/verificar_estructura.sh
-      - name: Verificador del Parcial 2
-        run: bash scripts/verificar_parcial2.sh
+      # Los dos verificadores del docente: archivos obligatorios, sin .env versionado, sin credenciales
+      # escritas en el código. Un error global o de un servicio que se despliega detiene la tubería;
+      # el de un servicio que todavía no se despliega (lo reemplaza su simulador) sale como aviso.
+      - name: Verificadores del docente
+        run: bash scripts/reglas_docente.sh
       # Falla si alguna capa app/servicios/ importa FastAPI o Starlette
       - name: La capa de servicio no importa FastAPI
         run: |

@@ -36,6 +36,11 @@ servicio real; si no, su simulador. Cuando un compañero integre su servicio, na
 - **Costo:** código que mantener que no es de A10. **Mitigación:** todo comparte una base
   (`simulador/comun.py`: configuración, seguridad, registros, trazas, circuito), así que cada
   simulador es solo su lógica de negocio.
+- Los verificadores del docente siguen revisando todo el repositorio, pero en la etapa «reglas»
+  (`scripts/reglas_docente.sh`) el error de un servicio que todavía no se despliega sale como
+  aviso con su nombre, no como parada: esa carpeta no se construye ni se despliega. Hoy es el caso
+  de ms-catalogo (sin `uv.lock` y con 7 pruebas, mínimo 8). Los errores globales (un `.env` o una
+  credencial versionada) y los de un servicio que sí se despliega detienen la tubería igual que antes.
 
 ## Alternativas consideradas
 

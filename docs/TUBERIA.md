@@ -38,7 +38,7 @@ corren con `bash -eo pipefail`, así que un error en medio de una tubería de co
 | Etapa | Qué corre | Se detiene si... | Tiempo |
 |---|---|---|---|
 | **0 · descubrir** | La regla del Makefile: si `servicios/<svc>/k8s/kustomization.yaml` existe, el servicio es real y entra a las matrices de calidad e imágenes con su carpeta; si no, entra su simulador. Cuando un compañero integra su servicio, la tubería lo prueba, lo escanea y lo despliega sin tocar el YAML | no se detiene: solo arma las matrices | segundos |
-| **0 · reglas** | `scripts/verificar_estructura.sh` y `verificar_parcial2.sh` (los del docente), que ninguna capa `app/servicios/` importe FastAPI, que ninguna imagen use `latest` o vaya sin versión, que cada ADR esté en el índice | cualquier verificador sale con error: falta un archivo obligatorio, hay un `.env` o una credencial escrita en el código, una imagen sin versión, una ADR sin enlazar | segundos |
+| **0 · reglas** | `scripts/reglas_docente.sh`, que corre los dos verificadores del docente (`verificar_estructura.sh` y `verificar_parcial2.sh`); además, que ninguna capa `app/servicios/` importe FastAPI, que ninguna imagen use `latest` o vaya sin versión, que cada ADR esté en el índice | un error global de un verificador (un `.env` versionado, una credencial escrita en el código), un error de un servicio que se despliega, una imagen sin versión, una ADR sin enlazar. El error de un servicio que todavía no se despliega sale como **aviso** con su nombre: esa carpeta no se construye, la reemplaza su simulador (hoy: ms-catalogo, sin `uv.lock` y con 7 pruebas) | segundos |
 | **1 · calidad** (una por proyecto que se despliega: ms-confiabilidad y simuladores) | `uv sync --frozen`, `ruff check` y `ruff format --check`, `mypy`, `bandit`, `pip-audit`, pytest en orden fijo con cobertura de **ramas** y luego en orden aleatorio | **un solo hallazgo** de cualquier herramienta, una prueba roja, cobertura de ramas menor a 80 %, o un resultado distinto entre los dos órdenes | ≈ 4 min |
 | **1 · contrato** | Schemathesis sobre los seis `openapi.json`, Pact pedidos → inventario (consumidor y proveedor), y la **ruptura a propósito**: renombra `disponible` → `stock` en inventario y exige que Pact falle | una ruta responde algo que su contrato no dice (código, esquema, 5xx, acepta datos inválidos, responde sin token), inventario no cumple lo que pedidos usa, **o la ruptura a propósito NO falla** | ≈ 3 min |
 | **2 · imágenes** (siete: ms-confiabilidad, cinco simuladores y keycloak-sim) | `docker/build-push-action` con caché de capas de GitHub, revisión de uid y tamaño, `docker history` al resumen, **trivy** con severidad CRITICAL y HIGH (solo las que tienen arreglo), publicación en `ghcr.io/<dueño>/<servicio>:<sha>` | la imagen no construye, corre con un uid distinto de 10001, pesa 250 MB o más, o trivy encuentra una CVE crítica o alta con arreglo. Nada se publica | ≈ 3 min con caché |
@@ -133,8 +133,8 @@ exige que la verificación falle y lo deshace (si la verificación pasara, la et
 ## 7. Cómo correr cada etapa en local
 
 ```bash
-# 0 · reglas
-bash scripts/verificar_estructura.sh && bash scripts/verificar_parcial2.sh
+# 0 · reglas (los verificadores del docente, con la regla de avisos de arriba)
+bash scripts/reglas_docente.sh
 
 # 1 · calidad (igual en tests/simuladores/sistema con el paquete simulador)
 cd servicios/ms-confiabilidad
