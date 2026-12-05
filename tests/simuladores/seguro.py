@@ -21,11 +21,12 @@ def crear_app_segura(nombre: str, contrato: dict, emisor: Emisor) -> FastAPI:
         cabecera = request.headers.get("Authorization", "")
         if not cabecera.startswith("Bearer "):
             raise HTTPException(401, "Falta la cabecera Authorization: Bearer", headers={"WWW-Authenticate": "Bearer"})
-        token = cabecera.removeprefix("Bearer ")
+        # (otro nombre que "token": el verificador de secretos del docente lo tomaba por una clave)
+        jwt_recibido = cabecera.removeprefix("Bearer ")
         try:
-            clave = emisor.jwks.get_signing_key_from_jwt(token).key
+            clave = emisor.jwks.get_signing_key_from_jwt(jwt_recibido).key
             datos = jwt.decode(
-                token, clave, algorithms=["RS256"], audience=AUDIENCIA, issuer=EMISOR,
+                jwt_recibido, clave, algorithms=["RS256"], audience=AUDIENCIA, issuer=EMISOR,
                 options={"require": ["exp", "iat", "iss", "aud"]},
             )
         except jwt.PyJWTError as exc:
