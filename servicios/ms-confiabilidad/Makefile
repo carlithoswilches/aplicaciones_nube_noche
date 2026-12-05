@@ -38,9 +38,11 @@ probar-contenedor:
 	docker run --rm -v "$(CURDIR):/app" -w /app -e UV_PROJECT_ENVIRONMENT=/tmp/venv $(UV_IMAGEN) \
 	  sh -c "uv sync --frozen -q && uv run pytest -q -p no:randomly --cov=app --cov-branch --cov-fail-under=80"
 
+# Carga y caos se corren contra el SISTEMA COMPLETO (Keycloak, Traefik y los demás servicios), así que
+# viven en la raíz: Locust en un contenedor dentro de la red de kind (en Windows, Smart App Control
+# bloquea las DLL de Locust nativo) y el experimento E3 de caos es el de este servicio.
 carga:
-	uv run --group carga locust -f locustfile.py --headless -u 200 -r 20 -t 3m \
-	  --host http://127.0.0.1:8080 --csv ../../reportes/confiabilidad --html ../../reportes/confiabilidad.html
+	$(MAKE) -C ../.. carga
 
 caos:
-	bash scripts/caos_base.sh
+	$(MAKE) -C ../.. caos
