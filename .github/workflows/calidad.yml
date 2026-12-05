@@ -7,7 +7,7 @@ name: calidad
 #   reglas ────────────────────────┼───────────┼─► imagenes (6 servicios + keycloak-sim) ─► kind
 #   contrato ──────────────────────┴───────────┘          (12 verificaciones, carga y caos)
 #
-# En cada push corren las etapas rápidas (≈ 10 min). El clúster kind (≈ 30 min) corre en los Pull
+# En cada push corren las etapas rápidas (≈ 3 min). El clúster kind (≈ 11 min) corre en los Pull
 # Request hacia main, en main, cada noche y a mano: es lento y depende de más piezas (ADR-0011).
 on:
   push:
@@ -106,7 +106,7 @@ jobs:
           echo "calidad=$calidad" >> "$GITHUB_OUTPUT"
           echo "imagenes=$imagenes" >> "$GITHUB_OUTPUT"
 
-  # ─────────────── Etapa 1 · calidad por proyecto (≈ 4 min) ───────────────
+  # ─────────────── Etapa 1 · calidad por proyecto (≈ 1 min 20 s) ───────────────
   # Un trabajo por cada código que se despliega: cada servicio real y los simuladores que reemplazan
   # a los que aún no llegan. Cualquier hallazgo detiene la tubería.
   calidad:
@@ -152,7 +152,7 @@ jobs:
           echo "### Cobertura de ramas · ${{ matrix.nombre }}" >> "$GITHUB_STEP_SUMMARY"
           uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || echo "Sin datos" >> "$GITHUB_STEP_SUMMARY"
 
-  # ─────────────── Etapa 1 · contrato (≈ 3 min, en paralelo con calidad) ───────────────
+  # ─────────────── Etapa 1 · contrato (≈ 1 min, en paralelo con calidad) ───────────────
   contrato:
     name: Contrato · Schemathesis ×6 y Pact pedidos → inventario
     runs-on: ubuntu-24.04
@@ -196,7 +196,7 @@ jobs:
           path: tests/contrato/pacts/
           retention-days: 30
 
-  # ─────────────── Etapa 2 · imágenes (≈ 3 min con caché) ───────────────
+  # ─────────────── Etapa 2 · imágenes (≈ 2 min 30 s con caché) ───────────────
   imagenes:
     name: Imagen · ${{ matrix.servicio }}
     needs: [descubrir, reglas, calidad, contrato]
@@ -266,7 +266,7 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # ─────────────── Etapa 3 · Kubernetes en kind (≈ 30 min) ───────────────
+  # ─────────────── Etapa 3 · Kubernetes en kind (≈ 11 min) ───────────────
   kind:
     name: Kubernetes en kind · 12 verificaciones, carga y caos
     needs: imagenes

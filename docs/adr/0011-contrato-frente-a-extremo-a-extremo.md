@@ -37,7 +37,8 @@ antes del despliegue, en minutos y sin pruebas intermitentes.
   el inventario y exige que la verificación de Pact FALLE (si pasara, la tubería no protege nada).
   El verificador dice exactamente qué se rompió: *Actual map is missing the following keys:
   disponible*, en las dos interacciones que lo leen.
-- La etapa de contrato tarda unos minutos y corre sin red ni Docker; kind tarda unos 30 minutos.
+- La etapa de contrato tarda 1 min 3 s y corre sin red ni Docker; kind tarda 10 min 30 s (corrida
+  completa del 5 de diciembre, tiempos por etapa en `docs/TUBERIA.md` §2).
 - Respuesta a la pregunta detonadora: a esa tubería le faltaban (1) un contrato consumidor-productor
   que detuviera el cambio ANTES de construir imágenes, (2) una actualización progresiva con
   readiness y `rollout status` con tiempo límite que se detuviera sola, y (3) una verificación

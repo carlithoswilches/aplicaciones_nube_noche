@@ -91,7 +91,7 @@ Además, el simulador de pedidos ya no responde 500 cuando inventario le contest
 contrato: responde 502 y lo registra como `RespuestaFueraDeContrato`, así se sabe a quién mirar.
 
 **¿Por qué solo tres o cuatro recorridos son de extremo a extremo y cuándo se ejecutan?** Porque
-un E2E necesita el clúster entero (30 minutos), depende de tiempos de red y de arranque, y cuando
+un E2E necesita el clúster entero (10 min 30 s en la corrida medida, contra 1 min del contrato), depende de tiempos de red y de arranque, y cuando
 falla no dice dónde. Si cada caso fuera E2E, la tubería sería lenta e intermitente y la gente
 aprendería a ignorar el rojo. Los recorridos críticos son: **compra por el perímetro con token**
 (verificación 5), **seguridad 401/403** (6), **actualización progresiva y reversión con carga**
