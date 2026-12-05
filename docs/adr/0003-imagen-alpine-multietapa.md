@@ -29,9 +29,10 @@ aplanada en una capa queda en 215 MB.
 
 ## Consecuencias
 
-- **Resultado:** 215 MB (`docker image inspect`: 215 437 100 bytes), `id -u` = 10001, trivy sin CVE
-  críticas ni altas con arreglo, `docker history` de 8 capas sin secretos (verificación 3 de
-  `scripts/e2e-k8s.sh`).
+- **Resultado:** 215,5 MB (`docker image inspect`: 215 528 116 bytes en el ensayo desde cero del 5
+  de diciembre; `docker image ls` lo redondea a 216MB), `id -u` = 10001, trivy sin CVE críticas ni
+  altas con arreglo, `docker history` de 8 capas sin secretos (verificación 3 de
+  `scripts/e2e-k8s.sh`; [imagen.txt](../evidencias/ms-confiabilidad/p3/imagen.txt)).
 - Al partir de `scratch` no se hereda el `ENV` de la imagen de Python: `PATH` y `LANG` se declaran en
   el Dockerfile. **Costo:** el `apk upgrade` depende del día en que se construye. **Mitigación:** la
   tubería escanea cada imagen antes de publicarla y corre cada noche, así que una CVE nueva se ve al
