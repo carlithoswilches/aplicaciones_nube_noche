@@ -90,6 +90,9 @@ def crear_app(config: Configuracion | None = None, **opciones: Any) -> FastAPI:
     existencias: dict[str, dict[str, Any]] = {}
     reservas: dict[str, dict[str, Any]] = {}
     ajustes: dict[str, list[dict[str, Any]]] = {}
+    # Los estados del proveedor del contrato Pact (tests/contrato) preparan los datos aquí mismo
+    app.state.existencias = existencias
+    app.state.reservas = reservas
     if config.cargar_datos_ejemplo:
         for semilla in SEMILLAS:
             existencias[semilla.sku] = {
