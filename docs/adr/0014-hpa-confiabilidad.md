@@ -18,8 +18,10 @@ evita subir y bajar en cada pico.
 ## Consecuencias
 
 - En la primera carga de 200 usuarios (cuando el resto del sistema estaba lento) el HPA llevó el
-  servicio a **6 réplicas** y lo bajó a 3 en unos 4 minutos. En la carga oficial subió solo a 4 y el
-  p95 de sus rutas quedó entre 27 y 51 ms (`kubectl describe hpa ms-confiabilidad` guarda los eventos).
+  servicio a **6 réplicas** y lo bajó a 3 en unos 4 minutos. En el ensayo desde cero del 5 de
+  diciembre (200 usuarios, 3 minutos) subió solo a 4, con la CPU al 74 %, y el p95 de sus rutas quedó
+  entre 29 y 59 ms ([carga.txt](../evidencias/ms-confiabilidad/p3/carga.txt); `kubectl describe hpa
+  ms-confiabilidad` guarda los eventos).
 - **Costo:** depende de metrics-server (lo instala `make desplegar`) y reacciona con 30 a 60 s de
   retraso (muestreo de métricas + arranque del pod). **Mitigación:** el mínimo ya es 3, así que el
   retraso solo afecta picos por encima de lo que tres réplicas aguantan.
