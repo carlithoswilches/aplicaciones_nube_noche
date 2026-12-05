@@ -39,8 +39,11 @@ servicio real; si no, su simulador. Cuando un compañero integre su servicio, na
 - Los verificadores del docente siguen revisando todo el repositorio, pero en la etapa «reglas»
   (`scripts/reglas_docente.sh`) el error de un servicio que todavía no se despliega sale como
   aviso con su nombre, no como parada: esa carpeta no se construye ni se despliega. Hoy es el caso
-  de ms-catalogo (sin `uv.lock` y con 7 pruebas, mínimo 8). Los errores globales (un `.env` o una
-  credencial versionada) y los de un servicio que sí se despliega detienen la tubería igual que antes.
+  de ms-catalogo, con 7 pruebas (mínimo 8). Los errores globales (un `.env` o una credencial
+  versionada) y los de un servicio que sí se despliega detienen la tubería igual que antes.
+- A ms-catalogo también le faltaba `uv.lock`, y por eso el check «verificar» del docente salía rojo
+  en todos los PR del grupo, `main` incluido. Lo agregamos generado con `uv lock` desde su
+  `pyproject.toml`, sin tocar su código (sus 7 pruebas pasan con 85,8 % de cobertura).
 
 ## Alternativas consideradas
 
