@@ -1,29 +1,46 @@
-name: ci
+name: calidad
 
-# Corre en cada Pull Request hacia main y en cada push a main (así se demuestra que main pasa).
+# La tubería que decide si MercadoAndino se despliega (A10 · Parcial 3). Detalle de cada etapa y de
+# su criterio de parada en docs/TUBERIA.md.
+#
+#   reglas ──┐
+#   calidad ─┼─► imagenes (6 servicios + keycloak-sim) ─► kind (12 verificaciones, carga y caos)
+#   contrato ┘
+#
+# En cada push corren las etapas rápidas (≈ 10 min). El clúster kind (≈ 30 min) corre en los Pull
+# Request hacia main, en main, cada noche y a mano: es lento y depende de más piezas (ADR-0011).
 on:
+  push:
+    branches: ["**"]
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+  schedule:
+    - cron: "0 7 * * *" # 2:00 a. m. en Bogotá
+  workflow_dispatch:
 
-# Solo lectura: en PR desde un fork el token no puede escribir, por eso el resumen va a GITHUB_STEP_SUMMARY.
 permissions:
   contents: read
 
+# Un push nuevo a la misma rama cancela la corrida vieja: nadie mira resultados de código viejo
+concurrency:
+  group: calidad-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.7"
+  TRIVY_VERSION: "v0.77.0"
+  KIND_VERSION: "v0.33.0"
+
 jobs:
-  # 1. Reglas de estructura y de arquitectura
+  # ─────────────── Etapa 0 · reglas del repositorio (segundos) ───────────────
   reglas:
-    name: Reglas de estructura y arquitectura
-    runs-on: ubuntu-latest
+    name: Reglas · estructura, secretos y nunca latest
+    runs-on: ubuntu-24.04
     steps:
-      # Descarga el código del repositorio en la máquina de GitHub
-      - uses: actions/checkout@v4
-      # Script del docente: archivos obligatorios, sin .env, sin requests
+      - uses: actions/checkout@v7.0.1
+      # Script del docente: archivos obligatorios, sin .env, sin credenciales escritas en el código
       - name: Verificador del docente
         run: bash scripts/verificar_estructura.sh
-      # Script del Parcial 2: seguridad (RS256, sin verify_signature=False), sin print(), capas y minimo de pruebas.
-      # Sin --estricto: falla por lo incumplido, no por lo que un companero aun no integra (el docente corre --estricto).
       - name: Verificador del Parcial 2
         run: bash scripts/verificar_parcial2.sh
       # Falla si alguna capa app/servicios/ importa FastAPI o Starlette
@@ -32,84 +49,234 @@ jobs:
           if grep -rnE '^\s*(from|import)\s+(fastapi|starlette)' servicios/*/app/servicios/ 2>/dev/null; then
             echo "::error::Una capa de servicio importa FastAPI"; exit 1
           fi
-          echo "OK: ninguna capa de servicio importa FastAPI"
-
-  # 2. Descubre qué servicios existen hoy (la matriz crece sola cuando llega uno nuevo)
-  descubrir:
-    name: Descubrir servicios
-    runs-on: ubuntu-latest
-    # Salida del job: la lista de servicios en JSON, p. ej. ["ms-confiabilidad","ms-pagos"]
-    outputs:
-      servicios: ${{ steps.lista.outputs.servicios }}
-    steps:
-      - uses: actions/checkout@v4
-      # Busca carpetas servicios/*/ con pyproject.toml y las convierte en lista JSON con jq
-      - id: lista
-        name: Listar servicios con pyproject.toml
+      # Despliegue reproducible: ninguna imagen sin versión ni con la etiqueta móvil
+      - name: Ninguna imagen con latest o sin versión
         run: |
-          lista=$(for d in servicios/*/; do [ -f "${d}pyproject.toml" ] && basename "$d"; done | jq -R . | jq -sc .)
-          echo "servicios=$lista" >> "$GITHUB_OUTPUT"
-          echo "Servicios encontrados: $lista"
+          movil="lat""est"  # partido en dos para que esta misma línea no se encuentre a sí misma
+          malas=$(grep -rnE "^\s*(-\s*)?image:\s*\S+(:${movil})?\s*$" k8s servicios/*/k8s tests/simuladores/sistema/k8s 2>/dev/null \
+                  | grep -vE 'image:\s*\S+:[A-Za-z0-9._-]+\s*$' || true)
+          malas+=$(grep -rnE "^FROM\s+\S+:${movil}\b" --include=Dockerfile . || true)
+          if [ -n "$malas" ]; then echo "$malas"; echo "::error::Imagen sin versión fija"; exit 1; fi
+          echo "OK: todas las imágenes llevan versión"
 
-  # 3. Matriz: un trabajo por servicio con pytest y cobertura mínima
-  pruebas-servicio:
-    name: pytest y cobertura · ${{ matrix.servicio }}
-    needs: descubrir
-    # Si todavía no hay servicios, este job no corre (una matriz vacía daría error)
-    if: needs.descubrir.outputs.servicios != '[]'
-    runs-on: ubuntu-latest
-    # fail-fast: false → si un servicio falla, los demás terminan igual
+  # ─────────────── Etapa 1 · calidad por proyecto (≈ 4 min) ───────────────
+  # Un trabajo por cada código que se despliega: el ms-confiabilidad real y los simuladores que
+  # reemplazan a los servicios que aún no llegan. Cualquier hallazgo detiene la tubería.
+  calidad:
+    name: Calidad · ${{ matrix.nombre }}
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        servicio: ${{ fromJSON(needs.descubrir.outputs.servicios) }}
-    # Todos los comandos se ejecutan dentro de la carpeta del servicio
+        include:
+          - nombre: ms-confiabilidad
+            carpeta: servicios/ms-confiabilidad
+            paquete: app
+          - nombre: simuladores
+            carpeta: tests/simuladores/sistema
+            paquete: simulador
     defaults:
       run:
-        working-directory: servicios/${{ matrix.servicio }}
+        working-directory: ${{ matrix.carpeta }}
     steps:
-      - uses: actions/checkout@v4
-      # Instala uv (igual que el workflow del docente)
-      - name: Instalar uv
-        run: python3 -m pip install --user uv && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # Crea el entorno con las versiones exactas de uv.lock
-      - name: Instalar dependencias
-        run: uv sync
-      # Ruff: errores de sintaxis y de estilo basicos (E y F) en el codigo y en las pruebas del servicio
-      - name: Ruff
-        run: uv run --with ruff ruff check --select E,F --line-length 120 .
-      # Corre las pruebas midiendo cobertura de app/; falla si queda por debajo del 70 %
-      - name: Pruebas con cobertura (umbral 70 %, ver tests/README.md)
-        run: uv run --with pytest-cov pytest -q --cov=app --cov-report=term --cov-fail-under=70
-      # Construye la imagen del servicio (si trae Dockerfile): asi se detecta un Dockerfile roto antes de integrar
-      - name: Construir imagen
-        run: |
-          if [ -f Dockerfile ]; then docker build -t "${{ matrix.servicio }}:ci" .; else echo "Sin Dockerfile: se omite"; fi
-      # Publica la tabla de cobertura en la pestaña Summary (incluso si las pruebas fallaron)
-      - name: Publicar resumen de cobertura
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: ${{ matrix.carpeta }}/uv.lock
+      - name: Dependencias exactas de uv.lock
+        run: uv sync --frozen
+      - name: ruff (errores y formato)
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: mypy (tipos)
+        run: uv run mypy ${{ matrix.paquete }}
+      - name: bandit (código inseguro)
+        run: uv run bandit -q -r ${{ matrix.paquete }}
+      - name: pip-audit (dependencias con CVE conocidas)
+        run: uv run pip-audit --progress-spinner off
+      # Orden fijo con cobertura de RAMAS ≥ 80 % y después orden aleatorio: una prueba que depende
+      # de otra (o del reloj) se cae aquí y no se deja en verde (ADR-0012)
+      - name: pytest · orden fijo · cobertura de ramas ≥ 80 %
+        run: >-
+          uv run pytest -q -p no:randomly --cov=${{ matrix.paquete }} --cov-branch
+          --cov-report=term-missing:skip-covered --cov-fail-under=80
+      - name: pytest · orden aleatorio
+        run: uv run pytest -q -p randomly
+      - name: Cobertura en el resumen del flujo
         if: always()
         run: |
-          echo "### Cobertura de ${{ matrix.servicio }}" >> "$GITHUB_STEP_SUMMARY"
-          uv run --with coverage coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || echo "Sin datos de cobertura" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Cobertura de ramas · ${{ matrix.nombre }}" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || echo "Sin datos" >> "$GITHUB_STEP_SUMMARY"
 
-  # 4. Pruebas transversales del grupo (contrato v2, seguridad, resiliencia, observabilidad y aceptación)
-  pruebas-transversales:
-    name: Contrato, seguridad, resiliencia y observabilidad
-    runs-on: ubuntu-latest
-    # Todos los comandos se ejecutan dentro de tests/
+  # ─────────────── Etapa 1 · contrato (≈ 3 min, en paralelo con calidad) ───────────────
+  contrato:
+    name: Contrato · Schemathesis ×6 y Pact pedidos → inventario
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: tests
     steps:
-      - uses: actions/checkout@v4
-      # Instala uv
-      - name: Instalar uv
-        run: python3 -m pip install --user uv && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # Crea el entorno del proyecto de pruebas
-      - name: Instalar dependencias
-        run: uv sync
-      # Corre todo: lo que necesita un servicio real que aun no existe se salta con un mensaje claro
-      - name: Ruff de las pruebas
-        run: uv run --with ruff ruff check --select E,F --line-length 120 .
-      - name: Ejecutar pytest
-        run: uv run pytest -v
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: tests/uv.lock
+      - name: Dependencias exactas de uv.lock
+        run: uv sync --frozen
+      - name: ruff
+        run: uv run ruff check .
+      - name: pip-audit
+        run: uv run pip-audit --progress-spinner off
+      - name: Suite transversal · orden fijo
+        run: uv run pytest -q -p no:randomly
+      - name: Suite transversal · orden aleatorio
+        run: uv run pytest -q -p randomly
+      # El cambio en vivo de la sustentación, automatizado: se renombra `disponible` a `stock` en el
+      # inventario y la verificación de Pact TIENE que fallar. Si pasara, la tubería no protege nada.
+      - name: Romper el contrato a propósito (disponible → stock) debe fallar
+        run: |
+          sed -i 's/disponible/stock/g' simuladores/sistema/simulador/inventario.py
+          if uv run pytest -q -p no:randomly \
+               contrato/test_pact_pedidos_inventario.py::test_inventario_cumple_el_contrato_de_pedidos; then
+            echo "::error::El contrato NO detectó el cambio de disponible a stock"; exit 1
+          fi
+          git checkout -- simuladores/sistema/simulador/inventario.py
+          echo "OK: con disponible → stock la verificación del contrato falla y nada se despliega"
+      - name: Guardar el contrato
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: contrato-pact
+          path: tests/contrato/pacts/
+          retention-days: 30
+
+  # ─────────────── Etapa 2 · imágenes (≈ 3 min con caché) ───────────────
+  imagenes:
+    name: Imagen · ${{ matrix.servicio }}
+    needs: [reglas, calidad, contrato]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write # publicar en ghcr.io (solo en push, nunca desde un PR)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {servicio: ms-confiabilidad, contexto: servicios/ms-confiabilidad, simulado: "", puerto: "8005"}
+          - {servicio: ms-catalogo, contexto: tests/simuladores/sistema, simulado: ms-catalogo, puerto: "8001"}
+          - {servicio: ms-inventario, contexto: tests/simuladores/sistema, simulado: ms-inventario, puerto: "8002"}
+          - {servicio: ms-pedidos, contexto: tests/simuladores/sistema, simulado: ms-pedidos, puerto: "8003"}
+          - {servicio: ms-pagos, contexto: tests/simuladores/sistema, simulado: ms-pagos, puerto: "8004"}
+          - {servicio: bff-web, contexto: tests/simuladores/sistema, simulado: bff-web, puerto: "8080"}
+          - {servicio: keycloak-sim, contexto: tests/simuladores/sistema, simulado: keycloak, puerto: "8090"}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Nombre de la imagen por SHA (nunca latest)
+        run: |
+          dueno="${GITHUB_REPOSITORY_OWNER,,}"  # ghcr exige minúsculas
+          echo "IMAGEN=ghcr.io/${dueno}/${{ matrix.servicio }}:${GITHUB_SHA}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v4.4.1
+      # Caché de capas en GitHub Actions: si solo cambia el código, la capa de dependencias se reutiliza
+      - name: Construir con caché de capas
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ${{ matrix.contexto }}
+          build-args: |
+            SERVICIO=${{ matrix.simulado }}
+            PUERTO=${{ matrix.puerto }}
+          tags: ${{ env.IMAGEN }}
+          load: true
+          cache-from: type=gha,scope=${{ matrix.servicio }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.servicio }}
+      - name: Usuario 10001 y menos de 250 MB
+        run: |
+          uid=$(docker run --rm --entrypoint id "$IMAGEN" -u)
+          bytes=$(docker image inspect "$IMAGEN" --format '{{.Size}}')
+          echo "uid=$uid · $((bytes / 1000000)) MB"
+          {
+            echo "### ${{ matrix.servicio }}"
+            echo "- \`$IMAGEN\` · uid $uid · $((bytes / 1000000)) MB"
+            echo '```text'; docker history --format '{{.Size}}\t{{.CreatedBy}}' "$IMAGEN" | cut -c1-110; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$uid" = 10001 ] || { echo "::error::La imagen corre con uid $uid"; exit 1; }
+          [ "$bytes" -lt 250000000 ] || { echo "::error::La imagen pesa más de 250 MB"; exit 1; }
+      - name: trivy · una CVE crítica o alta con arreglo detiene la tubería
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: ${{ env.IMAGEN }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+      - name: Publicar en ghcr.io por SHA
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGEN"
+          echo "Publicada: \`$IMAGEN\`" >> "$GITHUB_STEP_SUMMARY"
+      # La MISMA imagen que se escaneó es la que se despliega en kind (se construye una sola vez)
+      - name: Pasar la imagen a la etapa de kind
+        run: |
+          docker tag "$IMAGEN" "mercadoandino/${{ matrix.servicio }}:1.0.0"
+          docker save "mercadoandino/${{ matrix.servicio }}:1.0.0" | gzip -1 > "/tmp/${{ matrix.servicio }}.tar.gz"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: imagen-${{ matrix.servicio }}
+          path: /tmp/${{ matrix.servicio }}.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  # ─────────────── Etapa 3 · Kubernetes en kind (≈ 30 min) ───────────────
+  kind:
+    name: Kubernetes en kind · 12 verificaciones, carga y caos
+    needs: imagenes
+    # En cada push a una rama solo corren las etapas rápidas; kind corre en PR, en main, de noche y a mano
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Instalar kind ${{ env.KIND_VERSION }}
+        uses: helm/kind-action@v1.15.2
+        with:
+          version: ${{ env.KIND_VERSION }}
+          install_only: true
+      - name: Traer las imágenes ya escaneadas
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: imagen-*
+          path: /tmp/imagenes
+          merge-multiple: true
+      - name: Cargar las imágenes en Docker
+        run: for f in /tmp/imagenes/*.tar.gz; do gunzip -c "$f" | docker load; done
+      - name: make cluster
+        run: make cluster
+      # Falla si algún Deployment no queda con todas sus réplicas listas (rollout status con tiempo límite)
+      - name: make desplegar (sin reconstruir)
+        run: make desplegar CONSTRUIR=no
+      - name: make e2e · las 12 verificaciones de integración
+        run: make e2e 2>&1 | tee reportes-e2e.txt
+      - name: Carga corta con Locust (informe p50/p95/p99)
+        run: make carga USUARIOS=50 DURACION=60s
+      - name: Experimentos de caos (registro en reportes/caos.md)
+        run: make caos
+      - name: Diagnóstico del clúster
+        if: always()
+        run: |
+          mkdir -p reportes && cp -f reportes-e2e.txt reportes/e2e.txt 2>/dev/null || true
+          {
+            kubectl -n mercadoandino get deploy,pods,svc,hpa,pdb -o wide
+            kubectl -n mercadoandino get events --sort-by=.lastTimestamp | tail -60
+          } > reportes/estado-cluster.txt 2>&1 || true
+          [ -f reportes/carga_resumen.txt ] && cat reportes/carga_resumen.txt >> "$GITHUB_STEP_SUMMARY" || true
+          [ -f reportes/caos.md ] && cat reportes/caos.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Publicar informes de carga, caos y e2e
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: informes-carga-caos-e2e
+          path: reportes/
+          retention-days: 30

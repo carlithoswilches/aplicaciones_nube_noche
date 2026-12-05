@@ -22,6 +22,8 @@ LOCUST      ?= locustio/locust:2.48.0
 UV_IMAGEN   ?= ghcr.io/astral-sh/uv:0.13.7-python3.13-trixie-slim
 USUARIOS    ?= 200
 DURACION    ?= 3m
+# En la CI las imágenes ya vienen construidas y escaneadas por trivy: make desplegar CONSTRUIR=no
+CONSTRUIR   ?= si
 SIM         := tests/simuladores/sistema
 # servicio:puerto del contrato (sección 7 del enunciado)
 SERVICIOS   := ms-catalogo:8001 ms-inventario:8002 ms-pedidos:8003 ms-pagos:8004 bff-web:8080 ms-confiabilidad:8005
@@ -62,7 +64,7 @@ cluster:
 secretos:
 	NS=$(NS) bash scripts/crear_secretos.sh
 
-desplegar: imagen
+desplegar: $(if $(filter no,$(CONSTRUIR)),,imagen)
 	kubectl config use-context kind-$(CLUSTER)
 	kind load docker-image --name $(CLUSTER) $(IMAGENES)
 	kubectl apply -f k8s/namespace.yaml
