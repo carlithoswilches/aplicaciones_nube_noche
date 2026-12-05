@@ -18,10 +18,24 @@ sin perder herramientas de diagnóstico. En la primera etapa `uv sync --frozen -
 entorno; a la segunda solo pasan `.venv` y `app/`. El manifiesto y el candado se copian antes que el
 código para que la capa de dependencias se reutilice.
 
+**Enmienda del 2026-12-05 (trivy).** El escaneo de la tubería encontró 12 CVE altas con arreglo:
+7 en paquetes de Alpine de la base (busybox, openssl) y 5 en lo que pip trae por dentro (urllib3,
+msgpack, setuptools). La base publicada todavía no las corregía, así que la etapa de ejecución
+quedó en dos pasos: `base` hace `apk upgrade` y desinstala pip (el entorno ya viene armado y en
+ejecución nadie debe instalar nada), y `runtime` parte de `scratch` y copia ese sistema ya parchado
+con `COPY --from=base / /`. Con el `apk upgrade` en una capa encima de la base, la imagen pasaba de
+223 a 240 MB porque los paquetes viejos seguían en la capa de abajo (las capas solo suman);
+aplanada en una capa queda en 215 MB.
+
 ## Consecuencias
 
-- **Resultado:** 223 MB, `id -u` = 10001, `docker history` sin secretos (verificación 3 de
+- **Resultado:** 215 MB (`docker image inspect`: 215 437 100 bytes), `id -u` = 10001, trivy sin CVE
+  críticas ni altas con arreglo, `docker history` de 8 capas sin secretos (verificación 3 de
   `scripts/e2e-k8s.sh`).
+- Al partir de `scratch` no se hereda el `ENV` de la imagen de Python: `PATH` y `LANG` se declaran en
+  el Dockerfile. **Costo:** el `apk upgrade` depende del día en que se construye. **Mitigación:** la
+  tubería escanea cada imagen antes de publicarla y corre cada noche, así que una CVE nueva se ve al
+  otro día.
 - **Costo:** Alpine usa musl en vez de glibc; una dependencia sin rueda `musllinux` obligaría a
   compilar (y a meter un compilador en la etapa 1). **Mitigación:** todas las dependencias actuales
   publican ruedas musllinux (psycopg[binary], cryptography, pydantic-core) y `uv.lock` fija versiones.
