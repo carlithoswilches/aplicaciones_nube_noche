@@ -46,7 +46,7 @@ corren con `bash -eo pipefail`, así que un error en medio de una tubería de co
 
 Los tiempos son los de la corrida completa del 5 de diciembre de 2026, lanzada a mano sobre `db6bc67`
 ([run 47539229243](https://github.com/carlithoswilches/aplicaciones_nube_noche/actions/runs/47539229243)):
-**14 min 57 s** de punta a punta y los 14 trabajos en verde. En kind, las 12 verificaciones aprobadas,
+**14 min 57 s** de punta a punta y los 13 trabajos en verde. En kind, las 12 verificaciones aprobadas,
 la carga corta con p95 de 18 ms y los tres experimentos de caos con su hipótesis confirmada.
 
 La carga larga y el caos **informan pero no detienen**: sus números se interpretan (hipótesis,
