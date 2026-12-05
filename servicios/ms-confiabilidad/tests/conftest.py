@@ -1,4 +1,5 @@
 """Fixtures compartidas: configuración de prueba, emisor de tokens falso y clientes HTTP."""
+
 import pytest
 
 # TestClient simula peticiones HTTP sin levantar uvicorn

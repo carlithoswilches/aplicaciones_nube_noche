@@ -3,6 +3,7 @@
 Cualquier clase que tenga estos métodos sirve (memoria para las pruebas, SQL para dev y prod).
 Cambiar de uno a otro es cambiar la fábrica, no el servicio (semana 2).
 """
+
 # Protocol define una "interfaz estructural": no hace falta heredar, basta con tener los métodos
 from typing import Protocol
 

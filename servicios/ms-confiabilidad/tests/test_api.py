@@ -3,6 +3,7 @@
 Parcial 2: ahora las rutas de cálculo exigen el ámbito confiabilidad:leer, así que estas pruebas usan
 la fixture `api` (cliente con token). No cambió NINGÚN contrato: solo se agregó la seguridad.
 """
+
 import pytest
 
 from app.dependencias import get_servicio

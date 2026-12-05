@@ -7,6 +7,7 @@
 REGLA: los atributos son FINITOS (por ejemplo `operacion`). Jamás un id, un nombre de
 escenario, un usuario o un trace_id: cada valor distinto crearía una serie nueva en Prometheus.
 """
+
 from opentelemetry import metrics
 
 # El lector de Prometheus convierte los instrumentos al formato de texto que se sirve en /metrics

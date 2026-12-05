@@ -1,4 +1,5 @@
 """Pruebas de seguridad (criterio D5): 401, 403 y 2xx con tokens de helpers_jwt, sin Keycloak."""
+
 import pytest
 from pydantic import ValidationError
 
@@ -30,8 +31,9 @@ def test_ambito_correcto_201(cliente, emisor):
 @pytest.mark.parametrize("metodo", ["put", "patch", "delete"])
 def test_toda_escritura_exige_escribir(cliente, emisor, metodo):
     solo_leer = auth(emisor.token(ambitos="confiabilidad:leer"))
-    r = cliente.request(metodo.upper(), f"{URL}/1", json=cuerpo_escenario() if metodo != "delete" else None,
-                        headers=solo_leer)
+    r = cliente.request(
+        metodo.upper(), f"{URL}/1", json=cuerpo_escenario() if metodo != "delete" else None, headers=solo_leer
+    )
     assert r.status_code == 403
 
 

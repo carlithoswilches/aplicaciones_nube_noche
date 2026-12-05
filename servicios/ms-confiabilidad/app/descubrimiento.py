@@ -1,4 +1,5 @@
 """Registro en Consul (semana 4): el servicio se anuncia con la comprobación de READINESS."""
+
 import asyncio
 
 import httpx

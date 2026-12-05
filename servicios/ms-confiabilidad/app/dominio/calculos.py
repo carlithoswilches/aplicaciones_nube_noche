@@ -3,6 +3,7 @@
 Funciones puras: reciben números y devuelven números.
 No saben nada de HTTP, ni de FastAPI, ni de configuración.
 """
+
 import math
 
 
@@ -41,9 +42,7 @@ def disponibilidad_efectiva(disponibilidad: float, replicas: int) -> float:
     return disponibilidad_paralelo(disponibilidad, replicas)
 
 
-def evaluar_escenario(
-    servicios: list[tuple[float, int]], slo: float, minutos_mes: int
-) -> dict:
+def evaluar_escenario(servicios: list[tuple[float, int]], slo: float, minutos_mes: int) -> dict:
     """Calcula el resultado completo de un escenario.
 
     `servicios` es una lista de (disponibilidad, replicas). Cada servicio aporta su A efectiva
@@ -64,7 +63,7 @@ def evaluar_escenario(
 
 def probabilidad_evitar_cola(percentil: float, llamadas: int) -> float:
     """p^n: probabilidad de que NINGUNA de las n llamadas sea lenta."""
-    return percentil ** llamadas
+    return percentil**llamadas
 
 
 def una_de_cada(probabilidad_evitar: float) -> float:

@@ -1,4 +1,5 @@
 """Validación de tokens JWT (semana 7). Sin bibliotecas 'mágicas': PyJWT y nada más."""
+
 # dataclass para la identidad ya verificada; lru_cache para reutilizar el cliente JWKS
 from dataclasses import dataclass
 from functools import lru_cache

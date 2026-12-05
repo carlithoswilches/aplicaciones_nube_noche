@@ -12,6 +12,7 @@ Uso:
     uv run python scripts/jwks_local.py            # escucha en http://localhost:8090
     curl http://localhost:8090/token/operador       # imprime un token
 """
+
 import base64
 import json
 import time
@@ -43,15 +44,25 @@ def _b64(numero: int) -> str:
 
 def jwks() -> dict:
     numeros = _privada.public_key().public_numbers()
-    return {"keys": [{"kty": "RSA", "use": "sig", "alg": "RS256", "kid": "local-1",
-                      "n": _b64(numeros.n), "e": _b64(numeros.e)}]}
+    return {
+        "keys": [
+            {"kty": "RSA", "use": "sig", "alg": "RS256", "kid": "local-1", "n": _b64(numeros.n), "e": _b64(numeros.e)}
+        ]
+    }
 
 
 def token(perfil: str, expira_en: int = 3600) -> str:
     sujeto, ambitos = PERFILES[perfil]
     ahora = int(time.time())
-    carga = {"sub": sujeto, "azp": "mercadoandino-movil", "scope": ambitos, "iss": EMISOR,
-             "aud": AUDIENCIA, "iat": ahora, "exp": ahora + expira_en}
+    carga = {
+        "sub": sujeto,
+        "azp": "mercadoandino-movil",
+        "scope": ambitos,
+        "iss": EMISOR,
+        "aud": AUDIENCIA,
+        "iat": ahora,
+        "exp": ahora + expira_en,
+    }
     return jwt.encode(carga, _privada, algorithm="RS256", headers={"kid": "local-1"})
 
 

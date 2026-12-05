@@ -1,4 +1,5 @@
 """Repositorio en memoria: se usa en las pruebas (CONFIABILIDAD_TIPO_REPOSITORIO=memoria)."""
+
 # copy para devolver copias y que nadie modifique el diccionario interno sin querer
 from copy import deepcopy
 

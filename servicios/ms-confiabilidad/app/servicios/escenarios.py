@@ -3,6 +3,7 @@
 Regla de oro de la capa de servicio: NO importa FastAPI. Recibe datos de Python,
 usa el repositorio (Protocol) y las fórmulas puras del dominio, y devuelve diccionarios.
 """
+
 # dataclasses.replace crea una copia de un dataclass cambiando solo los campos indicados
 from dataclasses import replace
 
@@ -84,9 +85,7 @@ class ServicioEscenarios:
             for nombre in cambios.replicas:
                 if nombre not in nombres:
                     raise ValorFueraDeRango("replicas", nombre, f"el nombre de un servicio de {sorted(nombres)}")
-            servicios = [
-                replace(s, replicas=cambios.replicas.get(s.nombre, s.replicas)) for s in servicios
-            ]
+            servicios = [replace(s, replicas=cambios.replicas.get(s.nombre, s.replicas)) for s in servicios]
         modificado = replace(
             actual,
             slo=cambios.slo if cambios.slo is not None else actual.slo,

@@ -3,6 +3,7 @@
 Los repositorios (memoria o SQL) devuelven estos objetos, así la capa de servicio
 no sabe cuál de los dos está debajo (patrón repositorio de la semana 2).
 """
+
 # dataclass crea __init__, __repr__ e __eq__ automáticamente a partir de los campos
 from dataclasses import dataclass, field
 
