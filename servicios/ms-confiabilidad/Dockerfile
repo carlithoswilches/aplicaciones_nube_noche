@@ -20,16 +20,30 @@ COPY app ./app
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
-# ---------- Etapa 2: lo mínimo para ejecutar ----------
+# ---------- Etapa 2: la base parchada (se aplana en la etapa 3) ----------
 # Mismo Python y mismo Alpine que la etapa 1 (el entorno virtual apunta a /usr/local/bin/python3)
-FROM python:3.13-alpine3.23 AS runtime
+FROM python:3.13-alpine3.23 AS base
+# Parches y fuera pip: trivy encontró 12 CVE altas con arreglo, 7 en paquetes de Alpine (busybox,
+# openssl) y 5 en lo que pip trae por dentro (urllib3, msgpack, setuptools). La base publicada aún
+# no trae los parches: apk upgrade los trae, y pip sobra porque el entorno ya viene armado.
 # Usuario propio sin privilegios: uid y gid 10001, sin carpeta personal ni shell. Nunca root.
-RUN addgroup -g 10001 -S andino \
+RUN apk upgrade --no-cache \
+ && python -m pip uninstall -y -q pip \
+ && rm -rf /usr/local/lib/python3.13/ensurepip \
+ && addgroup -g 10001 -S andino \
  && adduser -u 10001 -G andino -S -D -H -s /sbin/nologin andino
+
+# ---------- Etapa 3: lo mínimo para ejecutar ----------
+# Las capas se suman: con el apk upgrade en una capa encima de la base, los paquetes viejos seguían
+# en la capa de abajo y la imagen pasaba de 223 a 240 MB. Copiar el sistema ya parchado sobre
+# scratch lo deja en UNA capa sin duplicados. Como no se hereda el ENV de la base, PATH y LANG van aquí.
+FROM scratch AS runtime
+COPY --from=base / /
 WORKDIR /app
 COPY --from=build --chown=andino:andino /app /app
 # Sin secretos aquí: las credenciales llegan en tiempo de ejecución (Secret de Kubernetes o env_file)
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ENV PATH="/app/.venv/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin" LANG=C.UTF-8 \
+    PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 10001
 EXPOSE 8005
 # Docker revisa la vitalidad (no la base): si el proceso deja de responder, se marca "unhealthy"
