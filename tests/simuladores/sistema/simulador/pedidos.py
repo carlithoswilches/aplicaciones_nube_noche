@@ -56,6 +56,8 @@ class Configuracion(ConfiguracionComun):
     cliente_secreto: str = ""  # del Secret ms-pedidos-secret
     breaker_fallos: int = Field(default=5, ge=1, le=100)
     breaker_reset_segundos: float = Field(default=10.0, gt=0, le=600)
+    # Si tras reservar quedan menos unidades que esto, queda un aviso de stock bajo en el registro
+    umbral_stock_bajo: int = Field(default=5, ge=0, le=1000)
 
 
 IdRuta = Annotated[str, Path(min_length=1, max_length=64)]
@@ -132,7 +134,17 @@ def crear_app(
             json={"unidades": unidades},
         )
         if respuesta.status_code == 201:
-            return str(respuesta.json()["reserva_id"])
+            try:
+                cuerpo = respuesta.json()
+                reserva_id, quedan = str(cuerpo["reserva_id"]), int(cuerpo["disponible"])
+            except (ValueError, KeyError, TypeError):
+                # Un 201 sin lo acordado (p. ej. `stock` en vez de `disponible`): 502 y no un 500.
+                # Es justo lo que el contrato Pact de tests/contrato frena ANTES de desplegar.
+                registrar("RespuestaFueraDeContrato", dependencia="ms-inventario", sku=sku)
+                raise ErrorHttp(502, "ms-inventario respondio mal") from None
+            if quedan < config.umbral_stock_bajo:
+                registrar("StockBajo", sku=sku, disponible=quedan)  # aviso para reponer
+            return reserva_id
         if respuesta.status_code == 409:
             # El 409 es del negocio y se propaga con las unidades reales que dio inventario
             cuerpo = respuesta.json()

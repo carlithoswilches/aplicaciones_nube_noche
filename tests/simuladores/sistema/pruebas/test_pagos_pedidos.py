@@ -142,6 +142,24 @@ async def test_si_la_compensacion_falla_queda_registrada(
     assert '"evento": "ReservaHuerfana"' in caplog.text  # no se esconde: alguien debe revisarla
 
 
+async def test_si_quedan_pocas_unidades_queda_un_aviso_de_stock_bajo(
+    api: dict[str, httpx.AsyncClient], caplog: pytest.LogCaptureFixture
+) -> None:
+    r = await api["ms-pedidos"].post("/api/v1/pedidos", json={**COMPRA, "sku": "QUE-001", "unidades": 16})
+    assert r.status_code == 201  # QUE-001 tiene 20: quedan 4, menos que el umbral de 5
+    assert '"evento": "StockBajo", "sku": "QUE-001", "disponible": 4' in caplog.text
+
+
+async def test_reserva_201_sin_los_campos_acordados_es_502_y_no_500(
+    api: dict[str, httpx.AsyncClient], sistema: Sistema, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Lo que pasaría si inventario renombra `disponible` a `stock` sin avisar (el contrato Pact lo frena antes)
+    sistema.red.fijas["ms-inventario"] = httpx.Response(201, json={"reserva_id": "r-1", "stock": 3})
+    r = await api["ms-pedidos"].post("/api/v1/pedidos", json=COMPRA)
+    assert (r.status_code, r.json()["detail"]) == (502, "ms-inventario respondio mal")
+    assert '"evento": "RespuestaFueraDeContrato"' in caplog.text
+
+
 async def test_sku_que_no_existe_en_ningun_lado_es_404_del_catalogo(api: dict[str, httpx.AsyncClient]) -> None:
     r = await api["ms-pedidos"].post("/api/v1/pedidos", json={**COMPRA, "sku": "ZZZ-999"})
     assert (r.status_code, r.json()["detail"]) == (404, "No existe el producto con SKU ZZZ-999")
