@@ -21,6 +21,12 @@ on:
 permissions:
   contents: read
 
+# bash con -eo pipefail en TODOS los pasos. Sin esto Actions usa `bash -e` a secas y
+# `make e2e | tee` saldría en verde aunque fallara una verificación (manda la salida de tee).
+defaults:
+  run:
+    shell: bash
+
 # Un push nuevo a la misma rama cancela la corrida vieja: nadie mira resultados de código viejo
 concurrency:
   group: calidad-${{ github.workflow }}-${{ github.ref }}
@@ -77,6 +83,7 @@ jobs:
             paquete: simulador
     defaults:
       run:
+        shell: bash
         working-directory: ${{ matrix.carpeta }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -115,6 +122,7 @@ jobs:
     runs-on: ubuntu-24.04
     defaults:
       run:
+        shell: bash
         working-directory: tests
     steps:
       - uses: actions/checkout@v7.0.1
@@ -266,13 +274,15 @@ jobs:
       - name: Diagnóstico del clúster
         if: always()
         run: |
-          mkdir -p reportes && cp -f reportes-e2e.txt reportes/e2e.txt 2>/dev/null || true
+          mkdir -p reportes
+          if [ -f reportes-e2e.txt ]; then cp -f reportes-e2e.txt reportes/e2e.txt; fi
           {
             kubectl -n mercadoandino get deploy,pods,svc,hpa,pdb -o wide
             kubectl -n mercadoandino get events --sort-by=.lastTimestamp | tail -60
-          } > reportes/estado-cluster.txt 2>&1 || true
-          [ -f reportes/carga_resumen.txt ] && cat reportes/carga_resumen.txt >> "$GITHUB_STEP_SUMMARY" || true
-          [ -f reportes/caos.md ] && cat reportes/caos.md >> "$GITHUB_STEP_SUMMARY" || true
+          } > reportes/estado-cluster.txt 2>&1 || echo "kubectl no respondió (¿el clúster alcanzó a crearse?)"
+          for f in reportes/carga_resumen.txt reportes/caos.md; do
+            if [ -f "$f" ]; then cat "$f" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
       - name: Publicar informes de carga, caos y e2e
         if: always()
         uses: actions/upload-artifact@v7.0.2
