@@ -1,4 +1,5 @@
 """Pruebas del CRUD de escenarios (criterio D1): rutas, códigos y cálculo con réplicas."""
+
 import pytest
 
 from tests.conftest import cuerpo_escenario
@@ -34,7 +35,9 @@ def test_nombre_repetido_responde_409(api):
     assert api.post(URL, json=cuerpo_escenario()).status_code == 201
     r = api.post(URL, json=cuerpo_escenario())
     assert r.status_code == 409
-    assert "detail" in r.json()  # todo error trae detail (CONVENCIONES.md)
+    # Parcial 3: el 409 trae CONTENIDO útil (qué nombre chocó), no solo el código
+    assert r.json()["detail"] == "Ya existe un escenario con el nombre 'cadena-compra'"
+    assert r.headers["content-type"] == "application/json"
 
 
 @pytest.mark.parametrize(
