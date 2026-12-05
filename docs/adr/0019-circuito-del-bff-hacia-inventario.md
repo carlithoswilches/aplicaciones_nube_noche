@@ -28,11 +28,16 @@ instante y nombra al culpable. `/diagnostico` muestra el estado del circuito de 
 
 Medido con el mismo experimento antes y después (`reportes/caos.md`):
 
-| E2 | Sin circuito en el BFF | Con circuito |
-|---|---|---|
-| Ficha con inventario caído | 503 en 2,009 s | 503 en 0,006 s (`"circuito": "abierto"`) |
-| Fase «después»: éxito y p95 | 98,69 % · 2000 ms | 99,51 % · 49 ms |
+| E2 | Sin circuito en el BFF | Con circuito | Ensayo desde cero, mismo código |
+|---|---|---|---|
+| Ficha con inventario caído | 503 en 2,009 s | 503 en 0,006 s (`"circuito": "abierto"`) | 503 en 0,005 s |
+| Fase «después»: éxito y p95 | 98,69 % · 2000 ms | 99,51 % · 49 ms | 97,77 % · 37 ms |
 
+- El éxito de la fase «después» cambia de una corrida a otra (99,51 % y 97,77 %): esa fase arranca
+  cuando inventario vuelve, y los circuitos siguen abiertos hasta su prueba de los 10 s. En el
+  ensayo todas las fallas de E2 fueron 503 (`reportes/caos_e2_failures.csv`): ninguna espera larga
+  ni ningún 500. Lo que el circuito cambió en todas las corridas es el p95 de esa fase: de 2000 ms
+  a menos de 50 ms ([evidencia](../evidencias/p3/caos.md)).
 - La prueba `test_con_inventario_caido_el_circuito_del_bff_se_abre_y_responde_sin_esperar` lo fija
   con reloj falso (sin dormir).
 - **Costo:** durante los primeros segundos de la caída, cada réplica del BFF todavía paga el
