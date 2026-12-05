@@ -9,7 +9,7 @@ un HPA de 3 a 6**, y se usa a sí mismo para comparar la disponibilidad que pred
 midió en el clúster.
 
 Es el único servicio real del clúster por ahora: los otros cinco y Keycloak son simuladores con el
-mismo contrato ([ADR-0004](../../docs/adr/0004-simuladores-para-lo-que-falta.md)), que llegan con el
+mismo contrato (ADR-0004 en `docs/adr/`), que llegan con el
 PR de A10.
 
 ## Parcial 3 de un vistazo
@@ -19,7 +19,7 @@ PR de A10.
 | **F1** Imagen | Multietapa, menos de 250 MB, uid 10001, `CMD` exec, `HEALTHCHECK`, compose con `depends_on` por salud | [`Dockerfile`](Dockerfile), [`docker-compose.yml`](../../docker-compose.yml) | 215,5 MB, `id -u` = 10001, trivy en 0 ([imagen.txt](../../docs/evidencias/ms-confiabilidad/p3/imagen.txt), [compose.txt](../../docs/evidencias/ms-confiabilidad/p3/compose.txt)) |
 | **F2** Kubernetes | Deployment ×3 con RollingUpdate, ConfigMap `CONFIABILIDAD_*`, Secret, ClusterIP, 3 sondas, persistencia, HPA 3–6 | [`k8s/`](k8s/) | `rollout status` y `rollout undo` con carga ([rollout.txt](../../docs/evidencias/ms-confiabilidad/p3/rollout.txt)); persistencia ([vivo.txt](../../docs/evidencias/ms-confiabilidad/p3/vivo.txt)) |
 | **F3** Pruebas | Repositorio falso, `httpx.AsyncClient`, Schemathesis, SLO = 100 %, MTBF = 0, propiedades | [`tests/`](tests/) | 147 pruebas en verde en los dos órdenes ([calidad.txt](../../docs/evidencias/ms-confiabilidad/p3/calidad.txt)) |
-| **F4** Calidad y CI | ruff, mypy, bandit, pip-audit, cobertura de ramas ≥ 80 %; en la CI: build, trivy y etiqueta por SHA | [`calidad.yml`](../../.github/workflows/calidad.yml) | 95,88 % de ramas, cero hallazgos |
+| **F4** Calidad y CI | ruff, mypy, bandit, pip-audit, cobertura de ramas ≥ 80 %; en la CI: build, trivy y etiqueta por SHA | `.github/workflows/calidad.yml` (PR de A10) | 95,88 % de ramas, cero hallazgos |
 | **F5** Medición | Disponibilidad medida frente a la que calcula el propio servicio; p95 de Locust frente al SLO | `make carga`, `make caos` (raíz) | [carga.txt](../../docs/evidencias/ms-confiabilidad/p3/carga.txt), [caos-e3.md](../../docs/evidencias/ms-confiabilidad/p3/caos-e3.md) |
 | **F6** Documentación | README con comandos y salidas, ADR | este archivo, [`docs/adr/`](../../docs/adr/) | ADR 0003, 0013, 0014, 0016 y 0017 |
 
