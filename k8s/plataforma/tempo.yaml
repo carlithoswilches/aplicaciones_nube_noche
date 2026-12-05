@@ -1,6 +1,8 @@
 # Tempo en modo monolítico: guarda las trazas en disco local del pod (emptyDir).
 # Basta para la verificación 12 (una traza con 3 o más servicios). Se consulta por
 # http://tempo:3200/api/traces/<id> desde dentro del clúster (no se expone fuera).
+# Bloques pequeños: con los valores por defecto (500 MB o 30 min por bloque) Tempo se quedó
+# sin memoria al cerrar el bloque de una carga larga (OOMKilled en bucle, 2026-12-05).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -15,6 +17,13 @@ data:
         otlp:
           protocols:
             grpc: {endpoint: "0.0.0.0:4317"}
+    ingester:
+      max_block_bytes: 52428800    # 50 MB: cerrar un bloque cabe de sobra en el límite de memoria
+      max_block_duration: 5m
+      trace_idle_period: 10s
+    compactor:
+      compaction:
+        block_retention: 2h        # el disco es un emptyDir de 1 Gi: no guardamos trazas viejas
     storage:
       trace:
         backend: local
@@ -52,8 +61,8 @@ spec:
             - {name: http, containerPort: 3200}
             - {name: otlp-grpc, containerPort: 4317}
           resources:
-            requests: {cpu: 100m, memory: 128Mi}
-            limits: {cpu: 500m, memory: 512Mi}
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 768Mi}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
